@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>html,body{margin:0;padding:0;background:#000;overflow:hidden}canvas{display:block}</style>
+</head>
+<body>
+<script type="importmap">
+{"imports":{"three":"/three/build/three.module.js","three/addons/":"/three/examples/jsm/"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+// 只吃 bake 过的 job：数值全显式，颜色是线性 RGB，fov 是垂直视角
+const JOB = window.JOB;
+const W = JOB.width, H = JOB.height;
+const CAM = JOB.camera, WORLD = JOB.world, LIGHT = JOB.light, GROUND = JOB.ground;
+const lin = c => new THREE.Color(c[0], c[1], c[2]);   // 工作空间即线性，不做转换
+
+const scene = new THREE.Scene();
+scene.background = lin(WORLD.background);
+if (WORLD.fog) scene.fog = new THREE.Fog(lin(WORLD.fog.color), WORLD.fog.start, WORLD.fog.end);
+
+const camera = new THREE.PerspectiveCamera(CAM.fov, W / H, 0.1, 1000);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H, false);
+renderer.setPixelRatio(1);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.NoToneMapping;    // 与 Blender Standard / Godot linear 对齐
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+// 地面
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(GROUND.size, GROUND.size),
+  new THREE.MeshStandardMaterial({ color: lin(GROUND.color), roughness: GROUND.roughness, metalness: 0 })
+);
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+// 光照：一盏平行光 + 均匀环境光（不用半球光，另外两家没有等价物）
+const sun = new THREE.DirectionalLight(lin(LIGHT.color), LIGHT.energy);
+const d = LIGHT.dir;
+sun.position.set(d[0] * 40, d[1] * 40, d[2] * 40);
+sun.target.position.set(0, 0, 0);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+const sc0 = sun.shadow.camera;
+sc0.left = -12; sc0.right = 12; sc0.top = 12; sc0.bottom = -12; sc0.near = 0.5; sc0.far = 120;
+sun.shadow.bias = -0.0005;
+scene.add(sun);
+scene.add(sun.target);
+// 环境光在规范里是"照度系数"(末尾贡献 = albedo*color*energy)，three 的 AmbientLight
+// 强度是辐射亮度且 BRDF 里带 1/π，所以这里 ×π 才与 Cycles 的世界光等价
+scene.add(new THREE.AmbientLight(lin(WORLD.ambient_color), WORLD.ambient_energy * Math.PI));
+
+// 物体（几何数字来自 job.geom，与另外两家同源）
+function geoOf(o) {
+  const g = o.geom || {};
+  switch (o.type) {
+    case 'cube': return new THREE.BoxGeometry(g.size, g.size, g.size);
+    case 'sphere': return new THREE.SphereGeometry(g.radius, g.segments, g.rings);
+    case 'torus': return new THREE.TorusGeometry(g.major, g.minor, g.radial, g.tubular);
+    // 注：three 的 Torus 在 XY 面（孔轴 +Z），规范里环是平躺（孔轴竖直 Y），
+    // 所以下面建 mesh 时要绕 X 转 -90°，否则和 Blender/Godot 差 90°。
+    case 'cylinder': return new THREE.CylinderGeometry(g.radius, g.radius, g.height, g.segments);
+    case 'cone': return new THREE.ConeGeometry(g.radius, g.height, g.segments);
+  }
+  return null;
+}
+for (const o of JOB.objects) {
+  if (o.type === 'glb') continue;
+  const geo = geoOf(o);
+  if (!geo) continue;
+  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
+    color: lin(o.color), roughness: o.roughness, metalness: o.metalness
+  }));
+  m.scale.setScalar(o.scale);
+  m.position.set(o.pos[0], o.pos[1], o.pos[2]);
+  m.rotation.set(o.type === 'torus' ? -Math.PI / 2 : 0, THREE.MathUtils.degToRad(o.yaw), 0);
+  m.castShadow = true;
+  m.receiveShadow = true;
+  scene.add(m);
+}
+
+// glb 模型（data URL；颜色按线性处理，不做 sRGB 二次校正）
+const loader = new GLTFLoader();
+const loads = [];
+for (const o of JOB.objects) {
+  if (o.type !== 'glb' || !o.src_data) continue;
+  loads.push(new Promise(res => {
+    loader.load(o.src_data, g => {
+      g.scene.scale.setScalar(o.scale);
+      g.scene.position.set(o.pos[0], o.pos[1], o.pos[2]);
+      g.scene.rotation.set(0, THREE.MathUtils.degToRad(o.yaw), 0);
+      g.scene.traverse(n => { if (n.isMesh) { n.castShadow = true; n.receiveShadow = true; } });
+      scene.add(g.scene);
+      res();
+    }, undefined, e => { console.log('[glb] 载入失败', e && e.message); res(); });
+  }));
+}
+await Promise.all(loads);
+
+window.renderFrameJ = function (t) {
+  const az = 2 * Math.PI * CAM.turns * t;
+  camera.position.set(CAM.radius * Math.cos(az), CAM.height, CAM.radius * Math.sin(az));
+  camera.lookAt(CAM.aim[0], CAM.aim[1], CAM.aim[2]);
+  renderer.render(scene, camera);
+  return renderer.domElement.toDataURL('image/png');
+};
+window.READY = true;
+</script>
+</body>
+</html>

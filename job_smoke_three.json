@@ -1,0 +1,61 @@
+{
+  "name": "smoke_three",
+  "engine": "three",
+  "width": 320,
+  "height": 180,
+  "fps": 24,
+  "seconds": 0.25,
+  "samples": 8,
+  "threads": 4,
+  "camera": {
+    "radius": 6.0,
+    "height": 2.6,
+    "fov": 42,
+    "turns": 0.12
+  },
+  "objects": [
+    {
+      "type": "cube",
+      "pos": [
+        0,
+        0,
+        1.0
+      ],
+      "scale": 1.2,
+      "color": [
+        0.55,
+        0.65,
+        0.85
+      ]
+    },
+    {
+      "type": "sphere",
+      "pos": [
+        2,
+        1,
+        0.9
+      ],
+      "scale": 0.9,
+      "color": [
+        0.9,
+        0.6,
+        0.35
+      ]
+    },
+    {
+      "type": "torus",
+      "pos": [
+        -2,
+        -1,
+        0.8
+      ],
+      "scale": 1.0,
+      "color": [
+        0.45,
+        0.8,
+        0.6
+      ]
+    }
+  ],
+  "audio": null
+}

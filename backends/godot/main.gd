@@ -1,0 +1,247 @@
+extends Node3D
+# afu-engine godot 后端：只吃 bake 过的 job（Y-up、数值全显式）
+# 用法: godot --path backends/godot --rendering-driver opengl3 -- <baked_job.json> <frames_dir>
+
+# 颜色约定校准开关：Godot 的 albedo/背景若按 source_color(sRGB) 解释，
+# 则把线性值编码成 sRGB 再喂进去才能和 Blender/three 对上。实测后再定。
+var colors_srgb := true      # albedo/背景按 sRGB 解释（AFU_COLORS_SRGB=0/1 覆盖）
+var sun_scale := 0.13        # 实测标定，非物理换算（AFU_SUN_SCALE 覆盖）
+var amb_scale := 0.52        # 实测标定（AFU_AMB_SCALE 覆盖）
+var DBG := OS.get_environment("AFU_DEBUG_CAM") == "1"
+var no_spec := true          # 关白色高光：掠射角会把地面糊成白光（AFU_NO_SPEC=0 覆盖）
+
+var JOB := {}
+var OUT := ""
+var W := 640
+var H := 360
+var TOTAL := 72
+var cam: Camera3D
+
+func _quit(code: int) -> void:
+	get_tree().quit(code)
+
+func _c(v: Array) -> Color:
+	var col := Color(float(v[0]), float(v[1]), float(v[2]))
+	if colors_srgb:
+		return col.linear_to_srgb()
+	return col
+
+func _ready() -> void:
+	var args := OS.get_cmdline_user_args()
+	if args.size() < 2:
+		printerr("用法: -- <job.json> <frames_dir>")
+		_quit(2)
+		return
+	OUT = args[1]
+	var f := FileAccess.open(args[0], FileAccess.READ)
+	if f == null:
+		printerr("读不到 job: " + args[0])
+		_quit(3)
+		return
+	var parsed = JSON.parse_string(f.get_as_text())
+	f.close()
+	if typeof(parsed) != TYPE_DICTIONARY:
+		printerr("job.json 解析失败")
+		_quit(3)
+		return
+	JOB = parsed
+	var e_srgb := OS.get_environment("AFU_COLORS_SRGB")
+	if e_srgb != "":
+		colors_srgb = e_srgb == "1"
+	var e_sun := OS.get_environment("AFU_SUN_SCALE")
+	if e_sun != "":
+		sun_scale = float(e_sun)
+	var e_ns := OS.get_environment("AFU_NO_SPEC")
+	if e_ns != "":
+		no_spec = e_ns == "1"
+	var e_amb := OS.get_environment("AFU_AMB_SCALE")
+	if e_amb != "":
+		amb_scale = float(e_amb)
+	W = int(JOB["width"])
+	H = int(JOB["height"])
+	TOTAL = int(JOB["frames"])
+	DisplayServer.window_set_size(Vector2i(W, H))
+	get_viewport().size = Vector2i(W, H)
+	_build()
+	DirAccess.make_dir_recursive_absolute(OUT)
+	_run()
+
+func _mat(o: Dictionary) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = _c(o["color"])
+	m.roughness = float(o["roughness"])
+	m.metallic = float(o["metalness"])
+	if no_spec:
+		m.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+	return m
+
+func _mesh(o: Dictionary) -> Mesh:
+	var g: Dictionary = o.get("geom", {})
+	match String(o["type"]):
+		"cube":
+			var b := BoxMesh.new()
+			var s := float(g["size"])
+			b.size = Vector3(s, s, s)
+			b.material = _mat(o)
+			return b
+		"sphere":
+			var sp := SphereMesh.new()
+			sp.radius = float(g["radius"])
+			sp.height = float(g["radius"]) * 2.0
+			sp.radial_segments = int(g["segments"])
+			sp.rings = int(g["rings"])
+			sp.material = _mat(o)
+			return sp
+		"torus":
+			var t := TorusMesh.new()
+			t.inner_radius = float(g["major"]) - float(g["minor"])
+			t.outer_radius = float(g["major"]) + float(g["minor"])
+			t.rings = int(g["tubular"])
+			t.ring_segments = int(g["radial"])
+			t.material = _mat(o)
+			return t
+		"cylinder":
+			var cy := CylinderMesh.new()
+			cy.top_radius = float(g["radius"])
+			cy.bottom_radius = float(g["radius"])
+			cy.height = float(g["height"])
+			cy.radial_segments = int(g["segments"])
+			cy.material = _mat(o)
+			return cy
+		"cone":
+			var co := CylinderMesh.new()
+			co.top_radius = 0.0
+			co.bottom_radius = float(g["radius"])
+			co.height = float(g["height"])
+			co.radial_segments = int(g["segments"])
+			co.material = _mat(o)
+			return co
+	return null
+
+func _load_glb(src: String) -> Node3D:
+	var doc := GLTFDocument.new()
+	var state := GLTFState.new()
+	if doc.append_from_file(src, state) != OK:
+		printerr("glb 载入失败 " + src)
+		return null
+	var n = doc.generate_scene(state)
+	if n is Node3D:
+		return n
+	printerr("glb 场景不是 Node3D")
+	return null
+
+func _vec(a: Array) -> Vector3:
+	return Vector3(float(a[0]), float(a[1]), float(a[2]))
+
+func _build() -> void:
+	var wd: Dictionary = JOB["world"]
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = _c(wd["background"])
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = _c(wd["ambient_color"])
+	env.ambient_light_energy = float(wd["ambient_energy"]) * amb_scale
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	var fogv = wd.get("fog")
+	var fog: Dictionary = fogv if fogv is Dictionary else {}
+	if fog.size() > 0:
+		env.fog_enabled = true
+		env.fog_mode = Environment.FOG_MODE_DEPTH
+		# 实测：雾色按线性直接使用（Godot 对 fog_light_color 不做 sRGB 解码，和 albedo 不一致）
+		var fogc: Array = fog["color"]
+		env.fog_light_color = Color(float(fogc[0]), float(fogc[1]), float(fogc[2]))
+		env.fog_light_energy = 1.0
+		env.fog_depth_begin = float(fog["start"])
+		env.fog_depth_end = float(fog["end"])
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+
+	# 地面
+	var gr: Dictionary = JOB["ground"]
+	var gm := PlaneMesh.new()
+	gm.size = Vector2(float(gr["size"]), float(gr["size"]))
+	var gmat := StandardMaterial3D.new()
+	gmat.albedo_color = _c(gr["color"])
+	gmat.roughness = float(gr["roughness"])
+	gmat.metallic = 0.0
+	gm.material = gmat
+	var ground := MeshInstance3D.new()
+	ground.mesh = gm
+	add_child(ground)
+
+	# 平行光
+	var li: Dictionary = JOB["light"]
+	var d := _vec(li["dir"])
+	var sun := DirectionalLight3D.new()
+	sun.light_energy = float(li["energy"]) * sun_scale
+	sun.light_color = _c(li["color"])
+	sun.shadow_enabled = true
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	sun.directional_shadow_max_distance = 120.0
+	sun.light_angular_distance = float(li["softness"])
+	# look_at 的 up 与视线平行会退化（正上方打光时），换一个垂直向量
+	var up := Vector3.UP if abs(d.normalized().y) < 0.99 else Vector3.BACK
+	sun.look_at_from_position(d * 40.0, Vector3.ZERO, up)
+	add_child(sun)
+
+	# 物体
+	for o in (JOB["objects"] as Array):
+		var od: Dictionary = o
+		var pos := _vec(od["pos"])
+		var s := float(od["scale"])
+		if String(od["type"]) == "glb":
+			var src := String(od["src"])
+			var n := _load_glb(src)
+			if n != null:
+				n.position = pos
+				n.scale = Vector3(s, s, s)
+				n.rotation_degrees = Vector3(0, float(od["yaw"]), 0)
+				add_child(n)
+			continue
+		var m := _mesh(od)
+		if m == null:
+			continue
+		var mi := MeshInstance3D.new()
+		mi.mesh = m
+		mi.position = pos
+		mi.scale = Vector3(s, s, s)
+		mi.rotation_degrees = Vector3(0, float(od["yaw"]), 0)
+		add_child(mi)
+
+	# 相机
+	var cc: Dictionary = JOB["camera"]
+	cam = Camera3D.new()
+	cam.fov = float(cc["fov"])          # Godot 的 fov 默认就是垂直视角
+	cam.keep_aspect = Camera3D.KEEP_HEIGHT
+	cam.near = 0.1
+	cam.far = 1000.0
+	add_child(cam)
+	cam.current = true
+
+func _run() -> void:
+	var cc: Dictionary = JOB["camera"]
+	var radius := float(cc["radius"])
+	var height := float(cc["height"])
+	var turns := float(cc["turns"])
+	var aim := _vec(cc["aim"])
+	var t0 := Time.get_ticks_msec()
+	for i in range(TOTAL):
+		var t := float(i) / float(TOTAL)
+		var az := TAU * turns * t
+		cam.global_position = Vector3(radius * cos(az), height, radius * sin(az))
+		cam.look_at(aim, Vector3.UP)
+		if DBG:
+			print("[cam] %d %.4f %.4f %.4f" % [i, cam.global_position.x, cam.global_position.y, cam.global_position.z])
+		await RenderingServer.frame_post_draw
+		var img := get_viewport().get_texture().get_image()
+		var path := "%s/%04d.png" % [OUT, i]
+		if img.save_png(path) != OK:
+			printerr("存帧失败 " + path)
+			_quit(4)
+			return
+		if i == 0 or (i + 1) % 10 == 0 or i == TOTAL - 1:
+			var s := (Time.get_ticks_msec() - t0) / 1000.0
+			print("[godot] %d/%d  %.0f ms/帧  已用 %.1fs" % [i + 1, TOTAL, (s * 1000.0) / (i + 1), s])
+	print("[godot] DONE")
+	_quit(0)

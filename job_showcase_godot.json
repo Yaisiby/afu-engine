@@ -1,0 +1,28 @@
+{
+  "width": 640,
+  "height": 360,
+  "fps": 24,
+  "seconds": 3.0,
+  "samples": 14,
+  "camera": {
+    "radius": 6.0,
+    "height": 2.6,
+    "turns": 0.6,
+    "aim_z": 1.25,
+    "fov": 42
+  },
+  "objects": [
+    {
+      "type": "glb",
+      "src": "/opt/data/projects/afu-engine/assets/afu_bot.glb",
+      "pos": [
+        0,
+        0,
+        0
+      ],
+      "scale": 1.0
+    }
+  ],
+  "name": "showcase_godot",
+  "engine": "godot"
+}

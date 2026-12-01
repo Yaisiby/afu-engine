@@ -1,0 +1,68 @@
+{
+  "name": "probe",
+  "width": 160,
+  "height": 90,
+  "fps": 24,
+  "seconds": 0.041666666666666664,
+  "camera": {
+    "radius": 4.0,
+    "height": 3.0,
+    "fov": 40,
+    "turns": 0.0,
+    "aim": [
+      0,
+      0,
+      0
+    ]
+  },
+  "world": {
+    "background": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "ambient_color": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "ambient_energy": 0.0,
+    "fog": {
+      "color": [
+        0,
+        0,
+        0
+      ],
+      "start": 900,
+      "end": 1000
+    }
+  },
+  "light": {
+    "dir": [
+      0.52,
+      0.78,
+      -0.35
+    ],
+    "energy": 2.4,
+    "color": [
+      1,
+      1,
+      1
+    ],
+    "softness": 1.0
+  },
+  "ground": {
+    "color": [
+      0.25,
+      0.25,
+      0.25
+    ],
+    "roughness": 1.0
+  },
+  "render": {
+    "samples": 16,
+    "threads": 4,
+    "sanitize": true
+  },
+  "objects": []
+}

@@ -1,0 +1,28 @@
+{
+  "width": 320,
+  "height": 180,
+  "fps": 12,
+  "seconds": 1.0,
+  "samples": 8,
+  "camera": {
+    "radius": 5.5,
+    "height": 2.2,
+    "turns": 0.25,
+    "aim_z": 1.2,
+    "fov": 42
+  },
+  "objects": [
+    {
+      "type": "glb",
+      "src": "/opt/data/projects/afu-engine/assets/afu_bot.glb",
+      "pos": [
+        0,
+        0,
+        0
+      ],
+      "scale": 1.0
+    }
+  ],
+  "name": "glb_three",
+  "engine": "three"
+}

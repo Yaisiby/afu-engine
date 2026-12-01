@@ -1,0 +1,8 @@
+# 出片产物（40M+，不归档）
+out/
+# Python
+__pycache__/
+*.py[cod]
+# 临时烘焙产物
+*.baked.json
+.frames/
