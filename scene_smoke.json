@@ -1,12 +1,9 @@
 {
-  "name": "smoke_three",
-  "engine": "three",
+  "name": "smoke_blender",
   "width": 320,
   "height": 180,
   "fps": 24,
   "seconds": 0.25,
-  "samples": 8,
-  "threads": 4,
   "camera": {
     "radius": 6.0,
     "height": 2.6,
@@ -57,5 +54,8 @@
       ]
     }
   ],
-  "audio": null
+  "render": {
+    "samples": 8,
+    "threads": 4
+  }
 }

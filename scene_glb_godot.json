@@ -3,13 +3,16 @@
   "height": 180,
   "fps": 12,
   "seconds": 1.0,
-  "samples": 8,
   "camera": {
     "radius": 5.5,
     "height": 2.2,
     "turns": 0.25,
-    "aim_z": 1.2,
-    "fov": 42
+    "fov": 42,
+    "aim": [
+      0.0,
+      1.2,
+      0.0
+    ]
   },
   "objects": [
     {
@@ -24,5 +27,7 @@
     }
   ],
   "name": "glb_godot",
-  "engine": "godot"
+  "render": {
+    "samples": 8
+  }
 }

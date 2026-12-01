@@ -111,7 +111,8 @@ Godot 可执行文件是**自动探测**的：`resolve_godot()` 依次扫 `AFU_G
 - `backends/three_scene.html` / `three_scene.mjs` 场景模板 + 无头 chrome 驱动器
 - `backends/godot/` Godot 工程（project.godot / main.tscn / main.gd）
 - `assets/make_test_glb.py` 造测试 glb
-- `job_*.json` / `scene_*.json` 示例配方
+- `scene_*.json` 示例配方（`scene_cake.json` 最简、`scene_glb_*.json` 带模型、`scene_showcase_*.json` 正式片；
+  旧的 `job_*.json` 已全部按新规范迁移，那批文件里内嵌的 `engine` 改成出片时用 `--backend`）
 - `scratch/` 一次性调试脚本（校准 / 测雾 / 探环境等），不属于运行时，只留档
 - `out/<name>/frames/` 帧序列，`out/<name>/<name>.mp4` 成片（不入 git）
 
@@ -127,6 +128,7 @@ Godot 可执行文件是**自动探测**的：`resolve_godot()` 依次扫 `AFU_G
 ## 待办
 
 - 文字/字幕层
+- 音轨混入（旧 README 写过 `audio` 键，但三个后端和调度器里从来没有消费代码，已从示例场景移除）
 - obj/fbx 导入
 - 镜头关键帧（现在是固定环绕）
 - 三后端一致性：跨引擎逐帧差在黑背景/雾边缘处仍偏大（曾测 7.4 / 16.2，阈值 6），属半成品

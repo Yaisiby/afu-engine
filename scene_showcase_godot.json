@@ -3,13 +3,16 @@
   "height": 360,
   "fps": 24,
   "seconds": 3.0,
-  "samples": 14,
   "camera": {
     "radius": 6.0,
     "height": 2.6,
     "turns": 0.6,
-    "aim_z": 1.25,
-    "fov": 42
+    "fov": 42,
+    "aim": [
+      0.0,
+      1.25,
+      0.0
+    ]
   },
   "objects": [
     {
@@ -23,6 +26,8 @@
       "scale": 1.0
     }
   ],
-  "name": "showcase_blender",
-  "engine": "blender"
+  "name": "showcase_godot",
+  "render": {
+    "samples": 14
+  }
 }
