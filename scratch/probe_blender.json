@@ -1,0 +1,92 @@
+{
+  "name": "eevee_probe",
+  "width": 640,
+  "height": 360,
+  "fps": 24,
+  "seconds": 0.041666666666666664,
+  "camera": {
+    "radius": 6.0,
+    "height": 2.6,
+    "fov": 42.0,
+    "turns": 0.6,
+    "aim": [
+      0.0,
+      -0.0,
+      1.25
+    ]
+  },
+  "world": {
+    "background": [
+      0.039,
+      0.043,
+      0.051
+    ],
+    "ambient_color": [
+      0.62,
+      0.71,
+      1.0
+    ],
+    "ambient_energy": 0.55,
+    "fog": {
+      "color": [
+        0.039,
+        0.043,
+        0.051
+      ],
+      "start": 18.0,
+      "end": 90.0
+    }
+  },
+  "light": {
+    "dir": [
+      0.5196623291933932,
+      0.34977272157247613,
+      0.7794934937900897
+    ],
+    "energy": 2.4,
+    "color": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "softness": 1.5
+  },
+  "ground": {
+    "color": [
+      0.106,
+      0.118,
+      0.137
+    ],
+    "roughness": 0.92,
+    "size": 400.0
+  },
+  "render": {
+    "samples": 16,
+    "threads": 4,
+    "sanitize": true
+  },
+  "objects": [
+    {
+      "type": "glb",
+      "pos": [
+        0.0,
+        -0.0,
+        0.0
+      ],
+      "scale": 1.0,
+      "yaw": 0.0,
+      "color": [
+        0.6,
+        0.6,
+        0.6
+      ],
+      "roughness": 0.42,
+      "metalness": 0.1,
+      "src": "/opt/data/projects/afu-engine/assets/afu_bot.glb",
+      "geom": {},
+      "name": "obj_00_glb"
+    }
+  ],
+  "frames": 1,
+  "_backend": "blender"
+}

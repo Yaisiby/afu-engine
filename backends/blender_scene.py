@@ -174,10 +174,24 @@ bpy.context.collection.objects.link(cam)
 # ---------- 渲染设置：无色调映射，输出 sRGB ----------
 sc = bpy.context.scene
 sc.camera = cam
-sc.render.engine = "CYCLES"
-sc.cycles.device = "CPU"
-sc.cycles.samples = SAMPLES
-sc.cycles.use_denoising = True
+_eng = (os.environ.get("AFU_BLENDER_ENGINE") or RENDER.get("engine") or "CYCLES").upper()
+_eng = {"EEVEE": "BLENDER_EEVEE_NEXT", "EEVEE_NEXT": "BLENDER_EEVEE_NEXT"}.get(_eng, _eng)
+sc.render.engine = _eng
+if sc.render.engine == "CYCLES":
+    sc.cycles.device = os.environ.get("AFU_BLENDER_DEVICE", "CPU").upper()
+    sc.cycles.samples = SAMPLES
+    sc.cycles.use_denoising = True
+else:
+    ee = sc.eevee
+    ee.taa_render_samples = SAMPLES
+    for attr, val in (("use_ssr", True), ("use_ssr_refraction", True),
+                      ("use_gtao", True), ("use_shadows", True),
+                      ("use_volumetric_lights", True)):
+        if hasattr(ee, attr):
+            setattr(ee, attr, val)
+    if hasattr(ee, "use_raytracing"):
+        ee.use_raytracing = True
+    print("[blender] engine=%s samples=%d" % (sc.render.engine, SAMPLES), flush=True)
 sc.render.threads_mode = "FIXED"
 sc.render.threads = THREADS
 sc.render.resolution_x = W
