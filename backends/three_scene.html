@@ -97,7 +97,16 @@ for (const o of JOB.objects) {
       g.scene.scale.setScalar(o.scale);
       g.scene.position.set(o.pos[0], o.pos[1], o.pos[2]);
       g.scene.rotation.set(0, THREE.MathUtils.degToRad(o.yaw), 0);
-      g.scene.traverse(n => { if (n.isMesh) { n.castShadow = true; n.receiveShadow = true; } });
+      g.scene.traverse(n => {
+        if (!n.isMesh) return;
+        n.castShadow = true;
+        n.receiveShadow = true;
+        if (o.material === 'override') {
+          n.material = new THREE.MeshStandardMaterial({
+            color: lin(o.color), roughness: o.roughness, metalness: o.metalness
+          });
+        }
+      });
       scene.add(g.scene);
       res();
     }, undefined, e => { console.log('[glb] 载入失败', e && e.message); res(); });
@@ -105,10 +114,20 @@ for (const o of JOB.objects) {
 }
 await Promise.all(loads);
 
-window.renderFrameJ = function (t) {
-  const az = 2 * Math.PI * CAM.turns * t;
-  camera.position.set(CAM.radius * Math.cos(az), CAM.height, CAM.radius * Math.sin(az));
-  camera.lookAt(CAM.aim[0], CAM.aim[1], CAM.aim[2]);
+window.renderFrameJ = function (t, i) {
+  const fr = CAM.frames && CAM.frames[i];
+  if (fr) {
+    camera.position.set(fr.pos[0], fr.pos[1], fr.pos[2]);
+    camera.lookAt(fr.aim[0], fr.aim[1], fr.aim[2]);
+    if (Math.abs(camera.fov - fr.fov) > 1e-4) {
+      camera.fov = fr.fov;
+      camera.updateProjectionMatrix();
+    }
+  } else {
+    const az = 2 * Math.PI * CAM.turns * t;
+    camera.position.set(CAM.radius * Math.cos(az), CAM.height, CAM.radius * Math.sin(az));
+    camera.lookAt(CAM.aim[0], CAM.aim[1], CAM.aim[2]);
+  }
   renderer.render(scene, camera);
   return renderer.domElement.toDataURL('image/png');
 };

@@ -5,8 +5,9 @@ extends Node3D
 # 颜色约定校准开关：Godot 的 albedo/背景若按 source_color(sRGB) 解释，
 # 则把线性值编码成 sRGB 再喂进去才能和 Blender/three 对上。实测后再定。
 var colors_srgb := true      # albedo/背景按 sRGB 解释（AFU_COLORS_SRGB=0/1 覆盖）
-var sun_scale := 0.13        # 实测标定，非物理换算（AFU_SUN_SCALE 覆盖）
-var amb_scale := 0.52        # 实测标定（AFU_AMB_SCALE 覆盖）
+var sun_scale := 0.3183      # =1/π：Godot 的 Lambert BRDF 带 1/π 因子，three 的能量是裸辐照度
+                             # （实测：平面灰 0.5 被 2.0 白光灯照，three=77 / godot 在 scale=1 时=134）
+var amb_scale := 1.0         # 实测：环境项两家本来就在同一尺度（46/50/54 vs 48/48/56）
 var DBG := OS.get_environment("AFU_DEBUG_CAM") == "1"
 var no_spec := true          # 关白色高光：掠射角会把地面糊成白光（AFU_NO_SPEC=0 覆盖）
 
@@ -178,8 +179,22 @@ func _build() -> void:
 	sun.light_color = _c(li["color"])
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	sun.directional_shadow_max_distance = 120.0
-	sun.light_angular_distance = float(li["softness"])
+	# 视锥越小，单像素覆盖的场景范围越小 → 阴影边缘越锐；three 那边 frustum 只有 ±12
+	var smd := OS.get_environment("AFU_SHADOW_MAXD")
+	var sb := OS.get_environment("AFU_SHADOW_BIAS")
+	var snb := OS.get_environment("AFU_SHADOW_NBIAS")
+	if smd == "":
+		smd = "30"
+	if sb == "":
+		sb = "0.02"
+	if snb == "":
+		snb = "1.0"
+	sun.directional_shadow_max_distance = float(smd)
+	sun.shadow_bias = float(sb)
+	sun.shadow_normal_bias = float(snb)
+	# softness 在配方里是角度（度），Blender 的 sun.data.angle 也用弧度换算过；
+	# Godot 的 light_angular_distance 收弧度，直接塞 1.5 会被当成 86° → 阴影糊成一片
+	sun.light_angular_distance = deg_to_rad(float(li["softness"]))
 	# look_at 的 up 与视线平行会退化（正上方打光时），换一个垂直向量
 	var up := Vector3.UP if abs(d.normalized().y) < 0.99 else Vector3.BACK
 	sun.look_at_from_position(d * 40.0, Vector3.ZERO, up)
@@ -197,6 +212,10 @@ func _build() -> void:
 				n.position = pos
 				n.scale = Vector3(s, s, s)
 				n.rotation_degrees = Vector3(0, float(od["yaw"]), 0)
+				if String(od.get("material", "keep")) == "override":
+					var om := _mat(od)
+					for mi in n.find_children("*", "MeshInstance3D", true, false):
+						(mi as MeshInstance3D).material_override = om
 				add_child(n)
 			continue
 		var m := _mesh(od)
@@ -225,14 +244,25 @@ func _run() -> void:
 	var height := float(cc["height"])
 	var turns := float(cc["turns"])
 	var aim := _vec(cc["aim"])
+	var cframes: Array = cc.get("frames", [])
 	var t0 := Time.get_ticks_msec()
 	for i in range(TOTAL):
 		var t := float(i) / float(TOTAL)
-		var az := TAU * turns * t
-		cam.global_position = Vector3(radius * cos(az), height, radius * sin(az))
-		cam.look_at(aim, Vector3.UP)
+		if cframes.size() > i:
+			# 关键帧轨道：位置/朝向/焦距都来自调度器烘焙好的逐帧数组
+			var cf: Dictionary = cframes[i]
+			cam.global_position = _vec(cf["pos"])
+			cam.look_at(_vec(cf["aim"]), Vector3.UP)
+			cam.fov = float(cf["fov"])
+		else:
+			var az := TAU * turns * t
+			cam.global_position = Vector3(radius * cos(az), height, radius * sin(az))
+			cam.look_at(aim, Vector3.UP)
 		if DBG:
 			print("[cam] %d %.4f %.4f %.4f" % [i, cam.global_position.x, cam.global_position.y, cam.global_position.z])
+		# 先让本帧的相机变更提交（process_frame），再等它画完；只等一次 frame_post_draw
+		# 会拿到变更前的那张图（相机移动快时整帧错位一帧）
+		await get_tree().process_frame
 		await RenderingServer.frame_post_draw
 		var img := get_viewport().get_texture().get_image()
 		var path := "%s/%04d.png" % [OUT, i]

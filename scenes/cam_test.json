@@ -1,0 +1,13 @@
+{
+  "name": "cam_test",
+  "width": 320, "height": 180, "fps": 12, "seconds": 0.75,
+  "camera": {"fov": 42, "ease": "linear",
+    "keys": [{"t": 0.0, "pos": [6.2, 4.0, 2.2], "aim": [0.0, 1.0, 0.0], "fov": 44},
+             {"t": 1.0, "pos": [1.4, 2.4, 6.6], "aim": [0.0, 1.0, 0.0], "fov": 40}]},
+  "world": {"background": [0.02, 0.02, 0.02], "ambient_energy": 0.0, "fog": null},
+  "light": {"dir": [0.5, 0.8, -0.3], "energy": 2.0, "softness": 0.5},
+  "ground": {"color": [0.05, 0.05, 0.05], "roughness": 1.0},
+  "render": {"samples": 8, "threads": 4, "sanitize": false, "supersample": 1},
+  "objects": [{"type": "cube", "pos": [0.0, 0.5, 0.0], "scale": 1.0, "color": [1, 1, 1],
+               "roughness": 1.0, "metalness": 0.0}]
+}

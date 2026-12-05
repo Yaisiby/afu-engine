@@ -25,6 +25,7 @@ sys.path.insert(0, ROOT)
 import afu_scene          # noqa: E402  配方解析 / 烘焙 / 单一几何来源
 import afu_sanitize      # noqa: E402  出片后处理：抹引擎与编码器指纹
 import afu_paths         # noqa: E402  路径解析：vendor 优先，系统路径兜底
+import afu_overlay       # noqa: E402  文字/字幕层 + 超采样降采样
 
 BACKENDS = afu_paths.BACKENDS
 VENDOR = afu_paths.VENDOR
@@ -100,6 +101,24 @@ def check():
         for x in miss:
             print("           缺: " + x)
     print("\n可用后端: " + "  ".join("%s=%s" % (b, available(b)) for b in backend_names()))
+    print("\n能力:")
+    caps = []
+    try:
+        import PIL  # noqa: F401
+        caps.append(("字幕/文字层", afu_overlay.font_ok(), "PIL + 中文字体"))
+    except Exception:
+        caps.append(("字幕/文字层", False, "pip install pillow + 装 Noto Sans CJK"))
+    try:
+        enc = subprocess.run(["ffmpeg", "-hide_banner", "-encoders"],
+                             capture_output=True, text=True).stdout
+    except Exception:
+        enc = ""
+    caps.append(("音轨混入", " aac " in enc or "aac " in enc, "ffmpeg aac 编码器"))
+    caps.append(("模型导入(obj/fbx/stl)", os.path.isfile(afu_paths.BLENDER), "Blender 转换 → glb 缓存"))
+    caps.append(("镜头关键帧", True, "bake 时展开成逐帧"))
+    caps.append(("超采样", True, "render.supersample=2/3"))
+    for name, ok, how in caps:
+        print(("  [OK]   " if ok else "  [MISS] ") + "%-22s %s" % (name, how))
     return 0
 
 
@@ -132,6 +151,43 @@ def example_scene():
 
 
 # ---------------- 渲染 ----------------
+def mux_audio(video, sc):
+    """把音轨混进已成片的 mp4（视频流直接 copy，不重编码）。"""
+    au = sc["audio"]
+    dur = sc["frames"] / float(sc["fps"])
+    vol = float(au.get("volume", 1.0))
+    off = max(0.0, float(au.get("offset", 0.0)))
+    fi = max(0.0, float(au.get("fade_in", 0.0)))
+    fo = max(0.0, float(au.get("fade_out", 0.0)))
+    chain = ["asetpts=PTS-STARTPTS", "volume=%.3f" % vol]
+    if fi > 0:
+        chain.append("afade=t=in:st=0:d=%.3f" % min(fi, dur))
+    if off > 0:
+        chain.append("adelay=%d|%d" % (int(off * 1000), int(off * 1000)))
+    chain.append("apad")                      # 音频比片子短就补静音
+    if fo > 0:
+        chain.append("afade=t=out:st=%.3f:d=%.3f" % (max(0.0, dur - fo), min(fo, dur)))
+    fc = "[1:a]" + ",".join(chain) + "[a]"
+    tmp = video + ".aud.mp4"
+    src_args = ["-stream_loop", "-1"] if au.get("loop") else []
+    cmd = (["ffmpeg", "-y", "-loglevel", "error", "-i", video]
+           + src_args + ["-i", au["src"],
+           "-filter_complex", fc, "-map", "0:v:0", "-map", "[a]",
+           "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+           "-shortest", "-map_metadata", "-1", "-fflags", "+bitexact",
+           # AAC 编码器默认往第一帧写 "Lavc60.x" 版本串（藏在 mdat 里，
+           # filter_units 删不掉），必须 +bitexact 才不生
+           "-flags:a", "+bitexact", tmp])
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise SystemExit("音轨混入失败: " + (r.stderr or "")[-800:])
+    os.replace(tmp, video)
+    print("[audio] %s %.2fs vol=%.2f off=%.2f fade=%.2f/%.2f" % (
+        os.path.basename(au["src"]), dur, vol, off, fi, fo), flush=True)
+
+
 def render(sc, backend, outdir, tag=None):
     """渲染一个后端，返回成片路径。sc 是 afu_scene.load 的完整场景。"""
     name = sc["name"]
@@ -181,6 +237,13 @@ def render(sc, backend, outdir, tag=None):
     if len(pngs) != sc["frames"]:
         print("[%s] 出帧 %d，配方要求 %d" % (backend, len(pngs), sc["frames"]), file=sys.stderr)
 
+    ss = int(sc["render"].get("supersample") or 1)
+    if ss > 1:
+        afu_overlay.downscale(frames, sc["width"], sc["height"])
+    if sc.get("overlay"):
+        afu_overlay.apply(frames, sc)
+        pngs = sorted(f for f in os.listdir(frames) if f.lower().endswith(".png"))
+
     if sc["render"].get("sanitize", True):
         dropped = set()
         for f in pngs:
@@ -200,6 +263,8 @@ def render(sc, backend, outdir, tag=None):
     if r.returncode != 0:
         print(r.stderr[-2500:], file=sys.stderr)
         raise SystemExit("[%s] 合成失败" % backend)
+    if sc.get("audio"):
+        mux_audio(video, sc)
     if sc["render"].get("sanitize", True):
         acts, err = afu_sanitize.mp4_scrub(video)
         if err:

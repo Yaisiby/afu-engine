@@ -96,12 +96,18 @@ def command(sc, baked_path, frames, ctx): ...   # -> ([命令行], env或None)
   },
   "light": {"dir": [0.52, 0.78, -0.35], "energy": 2.4, "color": [1,1,1], "softness": 1.5},
   "ground": {"color": [0.106, 0.118, 0.137], "roughness": 0.92, "size": 400},
-  "render": {"samples": 24, "threads": 4, "sanitize": true},
+  "render": {"samples": 24, "threads": 4, "sanitize": true, "supersample": 2},
+  "audio": {"src": "/abs/path/bgm.wav", "offset": 0.0, "volume": 0.8,
+            "fade_in": 0.4, "fade_out": 0.6},
+  "overlay": {"text": [
+    {"text": "标题", "t": [0, 3], "y": 0.84, "size": 0.075, "align": "center"},
+    {"text": "第二行", "t": [0.5, 3], "size": 0.038, "color": [0.75, 0.8, 0.9]}
+  ]},
   "objects": [
     {"type": "cube", "pos": [0,1,0], "scale": 1.2, "color": [0.55,0.65,0.85]},
     {"type": "sphere", "pos": [2,0.9,0], "scale": 0.9, "color": [0.9,0.6,0.35], "roughness": 0.42},
-    {"type": "torus", "pos": [-2,0.8,0], "yaw": 30, "color": [0.45,0.8,0.6]},
-    {"type": "glb", "src": "/abs/path/model.glb", "pos": [0,0,0], "scale": 1.0, "yaw": 30}
+    {"type": "obj", "src": "/abs/path/model.obj", "pos": [-2,0,0], "scale": 1.0,
+     "color": [0.8,0.75,0.6], "material": "override"}
   ]
 }
 ```
@@ -116,6 +122,60 @@ def command(sc, baked_path, frames, ctx): ...   # -> ([命令行], env或None)
 几何尺寸（cube=2m 边长、sphere 半径 1m 等）写死在 `afu_scene.GEOMETRY`。
 
 `render.samples` 只对 blender 有效，`threads` 是 blender CPU 线程数（6 核别超 4）。
+
+### 音轨（audio）
+
+    "audio": {"src": "/abs/bgm.wav", "offset": 0.0, "volume": 0.8,
+              "fade_in": 0.4, "fade_out": 0.6, "loop": false}
+
+- `src` 绝对路径，wav/mp3/flac/m4a 都行（ffmpeg 解）；`offset` 秒＝从音频第几秒开始取
+- `volume` 0–2；`fade_in` 相对音频起点、`fade_out` 相对片子结尾，单位秒
+- `loop: true` 时短音频循环铺满整片；比片子短又没开 loop 就自动补静音
+- 成片锁死 `frames/fps` 时长；音频 aac 192k/48kHz，**视频流 direct copy 不重编码**
+- 注意：ffmpeg 原声 aac 编码器会往第一帧塞 `Lavc60.x` 版本串（在 mdat 里，SEI 过滤器删不掉），
+  所以混音必须带 `-flags:a +bitexact`，否则 sanitize 会报残留
+
+### 文字 / 字幕层（overlay）
+
+    "overlay": {"text": [
+      {"text": "主标题", "t": [0, 3], "y": 0.84, "size": 0.075, "align": "center"},
+      {"text": "副标题\n第二行", "t": [0.5, 3], "size": 0.038, "color": [0.75, 0.8, 0.9]}
+    ], "srt": "/abs/subs.srt"}
+
+- 出帧后用 PIL 画在网格上：**屏幕空间**，不参与光照/遮挡/景深
+- `t` [开始秒, 结束秒]；`x`/`y` 0–1 归一化（默认 0.5 / 0.88 ＝ 底部居中）
+- `size` 是占画面**高度**的比例（0.06 ＝ 6%）；`align` left/center/right；`fade` 淡入淡出秒数
+- 颜色是 **sRGB** 0–1——跟 3D 物体的线性色不是一个口径，别照抄
+- 支持 `\n` 换行和自动折行；`bg` 可加半透明底条 `[r,g,b,a]`
+- `srt` 读标准 SRT 时间轴当字幕，可与 `text` 同时用；字体 `sans`/`serif`/绝对路径，
+  本机落到 Noto Sans CJK SC（ttc 第 2 个 face）
+
+### 镜头关键帧（camera.keys）
+
+    "camera": {"ease": "smooth", "keys": [
+      {"t": 0.0, "pos": [7.5, 5.2, 3.0], "aim": [0, 1, 0]},
+      {"t": 0.5, "pos": [3.2, 2.0, 5.6], "aim": [0, 1.1, 0], "fov": 36},
+      {"t": 1.0, "pos": [-4.0, 1.2, 4.2], "aim": [0, 0.9, 0]}
+    ]}
+
+- `t` 0–1 归一化时间，至少 2 个关键帧，按 t 排序；`fov` 可省（沿用 camera.fov）
+- `ease`: `smooth`（默认，smoothstep）/ `linear`
+- 展开在 bake 阶段一次算完，三后端吃同一份逐帧数组，不各自插值
+- 有 keys 时 `radius/height/turns` 失效（忽略）
+
+### 导入模型（obj / fbx / stl）
+
+- `type` 写 `obj` / `fbx` / `stl`，调度器自动用 Blender 转 glb，
+  缓存 `out/.cache/mesh/<hash>.glb`（源文件变了按 mtime+size 重转）
+- 为什么要转：Godot 4 运行时**没有** obj/fbx 导入器，只有 glTF；统一转 glb 三家才吃同一份
+- `material`: `keep`（默认，用文件自带材质）/ `override`（用 `color` `roughness` `metalness` 覆盖）
+- `glb` / `gltf` 直接读，不经过转换
+
+### 超采样（render.supersample）
+
+- `2` 或 `3`：后端按 2x/3x 分辨率出图，再用 LANCZOS 缩回目标尺寸
+- 三个后端抗锯齿口径就此统一（three 的 MSAA、Godot 的 TAA、Cycles 的采样都被这一步抹平）
+- 代价按面积：2x ≈ 4 倍像素。blender 上 2x 就是 4 倍时间，赶时间用 1
 
 ### 已废弃字段（**会被忽略，注意**）
 
@@ -173,13 +233,20 @@ def command(sc, baked_path, frames, ctx): ...   # -> ([命令行], env或None)
 - `pkill -f Godot_v4` 会把自己这条 shell 一起杀掉（命令行含同名字符串），按 pid 杀。
 - 分辨率必须是偶数，`afu_scene.load()` 会自动向上对齐，三个后端拿到同一尺寸。
 
-## 待办
+## 待办 / 最近完成
 
-- 文字/字幕层
-- 音轨混入（旧 README 写过 `audio` 键，但三个后端和调度器里从来没有消费代码，已从示例场景移除）
-- obj/fbx 导入
-- 镜头关键帧（现在是固定环绕）
-- 三后端一致性：跨引擎逐帧差在黑背景/雾边缘处仍偏大（曾测 7.4 / 16.2，阈值 6），属半成品
+2026-12-05 补齐（原先「待办」四项）：
+
+- ✅ 文字/字幕层：`overlay.text` + `overlay.srt`，PIL 逐帧叠（屏幕空间），见上文
+- ✅ 音轨混入：`audio`，ffmpeg 混流 + 淡入淡出 + 循环/补静音，视频流不重编码
+- ✅ obj / fbx / stl 导入：Blender 转 glb 缓存，`material: keep|override`
+- ✅ 镜头关键帧：`camera.keys`，bake 阶段展开成逐帧数组，三后端同一份
+- ✅ 超采样 `render.supersample`：统一三家抗锯齿口径
+
+还留着：
+
+- 三后端一致性：cross-engine 逐帧差仍在黑背景/雾边缘偏大（加了 2x 超采样后看最新 verify 结果）
+- 文字层是屏幕空间，不参与遮挡；真要文字"站在场景里"得做 3D 字模
 
 ## 出片去指纹（sanitize，默认开启）
 

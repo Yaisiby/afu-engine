@@ -1,0 +1,188 @@
+{
+  "name": "v2_check",
+  "width": 640,
+  "height": 360,
+  "fps": 24,
+  "seconds": 2.0,
+  "camera": {
+    "fov": 40,
+    "ease": "smooth",
+    "keys": [
+      {
+        "t": 0.0,
+        "pos": [
+          7.5,
+          5.2,
+          3.0
+        ],
+        "aim": [
+          0,
+          1.0,
+          0
+        ],
+        "fov": 46
+      },
+      {
+        "t": 0.55,
+        "pos": [
+          2.2,
+          1.6,
+          5.6
+        ],
+        "aim": [
+          0,
+          1.2,
+          0
+        ],
+        "fov": 34
+      },
+      {
+        "t": 1.0,
+        "pos": [
+          -3.0,
+          2.4,
+          6.4
+        ],
+        "aim": [
+          0,
+          1.0,
+          0
+        ],
+        "fov": 40
+      }
+    ]
+  },
+  "world": {
+    "background": [
+      0.05,
+      0.06,
+      0.08
+    ],
+    "ambient_energy": 0.6
+  },
+  "light": {
+    "dir": [
+      0.5,
+      0.8,
+      -0.3
+    ],
+    "energy": 2.6,
+    "softness": 2.0
+  },
+  "ground": {
+    "color": [
+      0.11,
+      0.12,
+      0.14
+    ],
+    "roughness": 0.9
+  },
+  "render": {
+    "samples": 24,
+    "threads": 4,
+    "sanitize": true,
+    "supersample": 2
+  },
+  "objects": [
+    {
+      "type": "cube",
+      "pos": [
+        0,
+        0.6,
+        0
+      ],
+      "scale": 1.0,
+      "yaw": 0.3,
+      "color": [
+        0.85,
+        0.35,
+        0.2
+      ],
+      "roughness": 0.35,
+      "metalness": 0.2
+    },
+    {
+      "type": "sphere",
+      "pos": [
+        -2.1,
+        0.7,
+        1.2
+      ],
+      "scale": 0.7,
+      "color": [
+        0.25,
+        0.6,
+        0.95
+      ],
+      "roughness": 0.15
+    },
+    {
+      "type": "obj",
+      "src": "/opt/data/projects/afu-engine/assets/test_import.obj",
+      "pos": [
+        2.0,
+        0.0,
+        0.6
+      ],
+      "scale": 1.1,
+      "color": [
+        0.78,
+        0.72,
+        0.55
+      ],
+      "roughness": 0.35,
+      "material": "override"
+    }
+  ],
+  "audio": {
+    "src": "/opt/data/projects/afu-engine/assets/test_tone.wav",
+    "offset": 0.2,
+    "volume": 0.6,
+    "fade_in": 0.4,
+    "fade_out": 0.6
+  },
+  "overlay": {
+    "text": [
+      {
+        "text": "AFU ENGINE ｜ 聚合引擎 v2",
+        "t": [
+          0.1,
+          2.0
+        ],
+        "x": 0.5,
+        "y": 0.93,
+        "size": 0.075,
+        "color": [
+          1,
+          0.93,
+          0.75
+        ],
+        "align": "center",
+        "fade": 0.3,
+        "bg": [
+          0,
+          0,
+          0,
+          0.42
+        ]
+      },
+      {
+        "text": "关键帧 · 字幕 · 音轨 · OBJ 导入",
+        "t": [
+          0.35,
+          1.85
+        ],
+        "x": 0.5,
+        "y": 0.99,
+        "size": 0.042,
+        "color": [
+          0.78,
+          0.86,
+          1.0
+        ],
+        "align": "center",
+        "fade": 0.25
+      }
+    ]
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "name": "v2_parity",
+  "width": 480, "height": 270, "fps": 24, "seconds": 1.5,
+  "camera": {
+    "fov": 42, "ease": "smooth",
+    "keys": [
+      {"t": 0.0, "pos": [6.2, 4.0, 2.2], "aim": [0.0, 1.0, 0.0], "fov": 44},
+      {"t": 1.0, "pos": [1.4, 2.4, 6.6], "aim": [0.0, 1.0, 0.0], "fov": 40}
+    ]
+  },
+  "world": {"background": [0.039, 0.043, 0.051], "ambient_color": [0.62, 0.71, 1.0],
+            "ambient_energy": 0.55, "fog": null},
+  "light": {"dir": [0.52, 0.78, -0.35], "energy": 2.4, "color": [1, 1, 1], "softness": 1.5},
+  "ground": {"color": [0.106, 0.118, 0.137], "roughness": 0.92},
+  "render": {"samples": 16, "threads": 4, "sanitize": true, "supersample": 2},
+  "overlay": {"text": [{"text": "一致性标定", "t": [0, 1.5], "y": 0.08, "size": 0.09,
+                        "color": [1, 1, 1], "fade": 0}]},
+  "objects": [
+    {"type": "cube", "pos": [-2.2, 0.55, 0.0], "scale": 1.1, "color": [0.55, 0.65, 0.85],
+     "roughness": 0.4, "metalness": 0.15},
+    {"type": "sphere", "pos": [0.0, 0.7, 0.0], "scale": 0.7, "color": [0.85, 0.55, 0.42]},
+    {"type": "torus", "pos": [2.2, 0.7, 0.0], "scale": 0.8, "color": [0.62, 0.62, 0.62], "metalness": 0.6},
+    {"type": "obj", "src": "/opt/data/projects/afu-engine/assets/test_import.obj",
+     "pos": [0.0, 0.0, 2.6], "scale": 1.0, "color": [0.72, 0.7, 0.62], "material": "override"}
+  ]
+}

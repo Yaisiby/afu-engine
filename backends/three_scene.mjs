@@ -68,7 +68,7 @@ const pad = n => String(n).padStart(4, '0');
   const t0 = Date.now();
   for (let i = 0; i < TOTAL; i++) {
     const t = i / TOTAL;
-    const dataUrl = await page.evaluate(tt => window.renderFrameJ(tt), t);
+    const dataUrl = await page.evaluate((tt, ii) => window.renderFrameJ(tt, ii), t, i);
     fs.writeFileSync(path.join(outDir, `${pad(i)}.png`), Buffer.from(dataUrl.split(',')[1], 'base64'));
     if (i === 0 || (i + 1) % 10 === 0 || i === TOTAL - 1) {
       const s = (Date.now() - t0) / 1000;

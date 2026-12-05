@@ -8,7 +8,7 @@ import os
 import sys
 
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 argv = sys.argv[sys.argv.index("--") + 1:]
 job_path, frames_dir = argv[0], argv[1]
@@ -120,9 +120,28 @@ for o in job["objects"]:
         s = o["scale"]
         emp.scale = (s, s, s)
         emp.rotation_euler = (0.0, 0.0, math.radians(o["yaw"]))
+        # 关键：emp 的 transform 刚设完，matrix_world 还是旧值。
+        # 之前这里写 emp.matrix_world.inverted() 当 parent_inverse，等于把父级
+        # 变换整个抵消掉 —— 子物体全留在 glb 原位（原点），缩放/位移一点没吃到。
+        bpy.context.view_layer.update()
+        ident = Matrix.Identity(4)
         for ob in imported:
+            authored = ob.matrix_world.copy()
             ob.parent = emp
-            ob.matrix_parent_inverse = emp.matrix_world.inverted()
+            ob.matrix_parent_inverse = ident
+            # 保留 glb 里自己的摆放，再叠上 emp 的分组位移/缩放/偏航
+            ob.matrix_world = emp.matrix_world @ authored
+        if o.get("material") == "override":
+            m = bpy.data.materials.new("afu_override_%s" % o["name"])
+            m.use_nodes = True
+            b = m.node_tree.nodes["Principled BSDF"]
+            b.inputs["Base Color"].default_value = (*o["color"], 1.0)
+            b.inputs["Roughness"].default_value = float(o["roughness"])
+            b.inputs["Metallic"].default_value = float(o["metalness"])
+            for ob in imported:
+                if ob.type == "MESH":
+                    ob.data.materials.clear()
+                    ob.data.materials.append(m)
         print("[blender] glb ok -> %d 个物体" % len(imported), flush=True)
         objs.extend(imported)
         continue
@@ -238,11 +257,19 @@ if FOG:
 os.makedirs(frames_dir, exist_ok=True)
 radius, height = CAM["radius"], CAM["height"]
 aim = Vector(CAM["aim"])
+CFRAMES = CAM.get("frames") or []
 for f in range(1, TOTAL + 1):
     t = (f - 1) / max(1, TOTAL)
-    az = 2 * math.pi * CAM["turns"] * t
-    # Y-up 轨道 (r·cos, height, r·sin) 换到 Z-up → (r·cos, -r·sin, height)
-    cam.location = (radius * math.cos(az), -radius * math.sin(az), height)
+    if CFRAMES:
+        # 关键帧轨道：bake 时已换到 Z-up，这里直接用
+        cf = CFRAMES[min(f - 1, len(CFRAMES) - 1)]
+        cam.location = tuple(cf["pos"])
+        aim = Vector(cf["aim"])
+        cam_data.angle = math.radians(float(cf["fov"]))
+    else:
+        az = 2 * math.pi * CAM["turns"] * t
+        # Y-up 轨道 (r·cos, height, r·sin) 换到 Z-up → (r·cos, -r·sin, height)
+        cam.location = (radius * math.cos(az), -radius * math.sin(az), height)
     cam.rotation_euler = (aim - cam.location).to_track_quat("-Z", "Y").to_euler()
     sc.frame_set(f)
     sc.render.filepath = os.path.join(frames_dir, "%04d.png" % (f - 1))
