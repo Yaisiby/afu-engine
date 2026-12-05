@@ -207,7 +207,11 @@ def render(sc, backend, outdir, tag=None):
     ok, miss = adapter.check(afu_paths.context())
     if not ok:
         raise SystemExit("[%s] 后端不可用，缺: %s" % (backend, "; ".join(miss)))
-    cmd, env = adapter.command(sc, baked_path, frames, afu_paths.context())
+    cmd, extra_env = adapter.command(sc, baked_path, frames, afu_paths.context())
+    # 后端给的是「额外」环境变量，必须叠在 os.environ 上，不能整个替换（否则丢 PATH）
+    env = dict(os.environ)
+    if extra_env:
+        env.update(extra_env)
 
     # Godot 偶尔在 DONE 之后不退出（实测会挂住），所以给硬超时；
     # 超时但有全套帧，就当成功（帧齐即产物齐）。

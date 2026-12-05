@@ -11,6 +11,7 @@
 """
 import os
 import re
+import shutil
 import subprocess
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -18,6 +19,14 @@ BACKENDS = os.path.join(ROOT, "backends")
 VENDOR = os.path.join(ROOT, "vendor")
 
 GODOT_MIN_SHADOW = (4, 3, 0)
+
+
+def _which(*names):
+    for n in names:
+        p = shutil.which(n)
+        if p:
+            return p
+    return None
 
 
 def _prefer(*cands):
@@ -39,15 +48,14 @@ def _env_dir(name, *cands):
 
 BLENDER = _env_dir("AFU_BLENDER",
                    os.path.join(VENDOR, "blender", "blender"),
-                   "/opt/data/tools/blender/blender")
+                   _which("blender") or "blender")
 
 THREE_RENDER = _env_dir("AFU_THREE_RENDER",
-                        os.path.join(VENDOR, "three-render"),
-                        "/opt/data/projects/three-render")
+                        os.path.join(VENDOR, "three-render"))
 
+# vendor 优先，然后 PATH（apt/snap/brew 装的），最后几个常见位置
 GODOT_SEARCH_DIRS = [os.path.join(VENDOR, "godot"),
-                     "/home/yaisby/work/tools/godot43", "/home/yaisby/work/tools/godot",
-                     "/home/yaisby/work/tools", "/opt/data/tools"]
+                     "/opt/godot", "/usr/local/godot", "/opt/data/tools"]
 
 _godot_cache = []
 
@@ -79,6 +87,11 @@ def resolve_godot(refresh=False):
             return _godot_cache[0]
         print("[warn] AFU_GODOT=%s 不可用，改为自动探测" % env)
     found = []
+    for p in (_which("godot4"), _which("godot"), _which("Godot")):
+        if p:
+            v = _godot_version(p)
+            if v:
+                found.append((p, v[0], v[1]))
     for d in GODOT_SEARCH_DIRS:
         if not os.path.isdir(d):
             continue

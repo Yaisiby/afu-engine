@@ -17,7 +17,7 @@
   "objects": [
     {
       "type": "glb",
-      "src": "/opt/data/projects/afu-engine/assets/afu_bot.glb",
+      "src": "assets/afu_bot.glb",
       "pos": [
         0,
         0,

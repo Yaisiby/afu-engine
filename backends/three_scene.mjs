@@ -10,8 +10,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const jobPath = process.argv[2];
 const outDir = process.argv[3];
 // 第 3 个参数是 three-render 目录，由 afu_engine 经 afu_paths 传进来；
-// 不传才回落到环境变量 / 旧默认值（向后兼容）。
-const THREE_ROOT = process.argv[4] || process.env.AFU_THREE_RENDER || '/opt/data/projects/three-render';
+// 不传才回落到环境变量 / 本仓库 vendor/（不再写死某台机器的绝对路径）。
+const THREE_ROOT = process.argv[4] || process.env.AFU_THREE_RENDER ||
+  path.resolve(__dirname, '..', 'vendor', 'three-render');
 const require = createRequire(path.join(THREE_ROOT, 'package.json'));
 const puppeteer = require('puppeteer-core');
 const job = JSON.parse(fs.readFileSync(jobPath, 'utf8'));
@@ -24,7 +25,8 @@ for (const o of (job.objects || [])) {
 const W = job.width || 640, H = job.height || 360;
 const FPS = job.fps || 24;
 const TOTAL = job.frames || Math.max(1, Math.round(FPS * (job.seconds || 3)));
-const CHROME = path.join(THREE_ROOT, 'chrome/chrome-headless-shell-linux64/chrome-headless-shell');
+const CHROME = process.env.AFU_CHROME ||
+  path.join(THREE_ROOT, 'chrome/chrome-headless-shell-linux64/chrome-headless-shell');
 const PORT = 8811 + Math.floor(Math.random() * 60);
 
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json' };

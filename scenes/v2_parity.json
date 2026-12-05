@@ -20,7 +20,7 @@
      "roughness": 0.4, "metalness": 0.15},
     {"type": "sphere", "pos": [0.0, 0.7, 0.0], "scale": 0.7, "color": [0.85, 0.55, 0.42]},
     {"type": "torus", "pos": [2.2, 0.7, 0.0], "scale": 0.8, "color": [0.62, 0.62, 0.62], "metalness": 0.6},
-    {"type": "obj", "src": "/opt/data/projects/afu-engine/assets/test_import.obj",
+    {"type": "obj", "src": "../assets/test_import.obj",
      "pos": [0.0, 0.0, 2.6], "scale": 1.0, "color": [0.72, 0.7, 0.62], "material": "override"}
   ]
 }

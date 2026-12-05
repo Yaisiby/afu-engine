@@ -118,7 +118,7 @@
     },
     {
       "type": "obj",
-      "src": "/opt/data/projects/afu-engine/assets/test_import.obj",
+      "src": "../assets/test_import.obj",
       "pos": [
         2.0,
         0.0,
@@ -135,7 +135,7 @@
     }
   ],
   "audio": {
-    "src": "/opt/data/projects/afu-engine/assets/test_tone.wav",
+    "src": "../assets/test_tone.wav",
     "offset": 0.2,
     "volume": 0.6,
     "fade_in": 0.4,

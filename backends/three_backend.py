@@ -9,6 +9,14 @@ NAME = "three"
 LABEL = "three.js (headless chrome + SwiftShader)"
 
 
+def _chrome_path(root):
+    """AFU_CHROME 优先；否则用 three-render 自带的 chrome-headless-shell。"""
+    env = os.environ.get("AFU_CHROME")
+    if env and os.path.isfile(env):
+        return env
+    return os.path.join(root, "chrome", "chrome-headless-shell-linux64", "chrome-headless-shell")
+
+
 def check(ctx):
     miss = []
     root = ctx["three_render"]
@@ -16,13 +24,17 @@ def check(ctx):
         miss.append("node")
     if not os.path.isdir(os.path.join(root, "node_modules", "three")):
         miss.append("three.js（%s/node_modules/three）" % root)
-    if not os.path.isfile(os.path.join(root, "chrome", "chrome-headless-shell-linux64",
-                                       "chrome-headless-shell")):
-        miss.append("chrome-headless-shell（%s/chrome/）" % root)
+    if not os.path.isdir(os.path.join(root, "node_modules", "puppeteer-core")):
+        miss.append("puppeteer-core（%s/node_modules/puppeteer-core）" % root)
+    if not os.path.isfile(_chrome_path(root)):
+        miss.append("chrome-headless-shell（%s，或设 AFU_CHROME）" % root)
     return (not miss), miss
 
 
 def command(sc, baked_path, frames, ctx):
     cmd = ["node", os.path.join(ctx["backends"], "three_scene.mjs"),
            baked_path, frames, ctx["three_render"]]
-    return cmd, None
+    env = {}
+    if os.environ.get("AFU_CHROME"):
+        env["AFU_CHROME"] = os.environ["AFU_CHROME"]
+    return cmd, (env or None)

@@ -12,3 +12,8 @@ vendor/
 dist/
 # pack 时从技能目录同步过来的说明书（真身在 skills/media/afu-engine-unified-render/）
 /SKILL.md
+
+# 一次性调试脚本，只在本地，不进仓库
+scratch/
+# 转换缓存（会重建）
+.cache/

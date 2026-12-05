@@ -71,9 +71,21 @@ class SceneError(Exception):
 
 
 def load(path):
-    """读 scene.json → 补全默认值 → 校验。返回完整场景 dict。"""
+    """读 scene.json → 补全默认值 → 校验。返回完整场景 dict。
+
+    场景里所有文件路径（objects[].src / audio.src / overlay.srt）都可以写相对路径，
+    相对的是 **scene.json 自己所在的目录**。这样整个仓库搬走/别人 clone 都能直接跑。
+    """
     with open(path, encoding="utf-8") as f:
         raw = json.load(f)
+    base_dir = os.path.dirname(os.path.abspath(path))
+
+    def _rel(p):
+        if not p:
+            return p
+        p = os.path.expanduser(str(p))
+        return p if os.path.isabs(p) else os.path.normpath(os.path.join(base_dir, p))
+
     warn = [k for k in raw if k not in KNOWN_TOP]
     if warn:
         print("[scene] 忽略未知顶层字段: %s" % ", ".join(sorted(warn)), flush=True)
@@ -107,6 +119,10 @@ def load(path):
         if bad:
             print("[scene] objects[%d] 有未知字段（已忽略）: %s" % (i, ", ".join(sorted(bad))), flush=True)
         ob = _deep_merge(OBJ_DEFAULTS, o)
+        if ob.get("src"):
+            ob["src"] = _rel(ob["src"])
+            if not os.path.isfile(ob["src"]):
+                raise SceneError("objects[%d] src 不存在: %s" % (i, ob["src"]))
         t = str(ob["type"]).lower()
         if t == "glb":
             if not ob.get("src"):
@@ -189,8 +205,9 @@ def load(path):
     if au:
         if not isinstance(au, dict) or not au.get("src"):
             raise SceneError("audio 要写成 {src: /abs/a.wav, offset, volume, fade_in, fade_out}")
-        au = dict({"src": os.path.abspath(au["src"]), "offset": 0.0, "volume": 1.0,
+        au = dict({"offset": 0.0, "volume": 1.0,
                    "fade_in": 0.0, "fade_out": 0.0}, **au)
+        au["src"] = _rel(au["src"])
         if not os.path.isfile(au["src"]):
             raise SceneError("audio.src 不存在: " + au["src"])
         sc["audio"] = au
@@ -199,6 +216,8 @@ def load(path):
     if ov:
         if not isinstance(ov, dict):
             raise SceneError("overlay 要写成 {text: [...], srt: /abs/a.srt}")
+        if ov.get("srt"):
+            ov["srt"] = _rel(ov["srt"])
         if ov.get("srt") and not os.path.isfile(ov["srt"]):
             raise SceneError("overlay.srt 不存在: " + str(ov["srt"]))
         if not ov.get("text") and not ov.get("srt"):

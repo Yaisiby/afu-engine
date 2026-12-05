@@ -3,9 +3,9 @@
   "width": 480, "height": 270, "fps": 24, "seconds": 2.0,
   "camera": {"radius": 5.5, "height": 2.2, "fov": 40, "turns": 0.2},
   "render": {"samples": 12, "threads": 4, "sanitize": true, "supersample": 1},
-  "audio": {"src": "/opt/data/projects/afu-engine/assets/test_tone.wav",
+  "audio": {"src": "../assets/test_tone.wav",
             "volume": 0.5, "loop": true, "fade_out": 0.5},
-  "overlay": {"srt": "/opt/data/projects/afu-engine/assets/demo.srt",
+  "overlay": {"src": "../assets/demo.srt",
               "text": [{"text": "SRT + 文字层共存", "t": [0, 2], "y": 0.12, "size": 0.05,
                         "color": [1, 0.85, 0.6]}]},
   "objects": [

@@ -19,14 +19,17 @@
 |---------|------|------|--------------------------|
 | blender | Blender 4.2.23 LTS / Cycles CPU | 逼近真、软阴影、复杂材质光照，慢 | OK |
 | three   | three.js + chrome-headless-shell(SwiftShader) | 实时风格、几何/数据可视化、极快 | OK |
-| godot   | Godot 4.3 / gl_compatibility + Xvfb + llvmpipe | 游戏场景、摄像机路径、glb 角色、交互逻辑 | OK（软渲染） |
+| godot   | Godot 4.3 / **vulkan（lavapipe 软渲染）** + Xvfb | 游戏场景、摄像机路径、glb 角色、交互逻辑 | OK（软渲染） |
 
-依赖：`xvfb`、`libgl1-mesa-dri`（llvmpipe）。Godot 启动形如
-`xvfb-run -a -s "-screen 0 WxHx24" godot --path backends/godot --rendering-driver opengl3 --resolution WxH -- scene.json frames/`，
+依赖：`xvfb`、`libgl1-mesa-dri`（lavapipe/llvmpipe）。Godot 启动形如
+`xvfb-run -a -s "-screen 0 WxHx24" godot --path backends/godot --rendering-driver vulkan --resolution WxH -- scene.json frames/`，
 CPU 用 `taskset -c 0-3` 限 4 线程（家机 6 核，不超 75%）。
 
-Godot 可执行文件是**自动探测**的：`resolve_godot()` 依次扫 `AFU_GODOT` → `vendor/godot/` → work/tools/godot43 → work/tools → /opt/data/tools，
-每个候选跑 `--version` 取最高版本；低于 4.3 打警告（阴影不出图）。强制指定某版：`AFU_GODOT=/path/to/Godot_v4.x`（env 优先，不再自动挑）。
+> 别用 `opengl3`：Godot 4.x 的 gl_compatibility 开阴影时环境光被多算约 3.2x，画面整体偏亮。
+> 代码里已拦截：设 `AFU_GODOT_DRIVER=opengl3` 会直接 `SystemExit`，确实要做对照实验才加 `AFU_ALLOW_BROKEN_DRIVER=1`。
+
+Godot 可执行文件是**自动探测**的：`resolve_godot()` 依次扫 `AFU_GODOT` → PATH 里的 `godot4`/`godot` → `vendor/godot/` → `/opt/godot`、`/usr/local/godot`，
+每个候选跑 `--version` 取最高版本；低于 4.3 打警告（阴影不出图）。强制指定某版：`AFU_GODOT=/path/to/Godot_v4.x`。
 
 ## 自包含（vendor/）与搬运
 
@@ -41,14 +44,18 @@ Godot 可执行文件是**自动探测**的：`resolve_godot()` 依次扫 `AFU_G
 本机这三份是**硬链**（`sudo cp -al`，blender 属 root 必须 sudo），所以 `vendor/` 看着 2.4G，实际不额外占盘。
 `vendor/` 不进 git（见 .gitignore）。
 
-搬运 / 交接给别人的机器：
+搬家 / 换一台机器：两条路选一条，代码仍是同一份。
 
-    ./install.sh                                # 体检：Python / 系统包 / vendor / 三个后端，缺什么报什么
-    ./install.sh --fix                          # 缺的 apt 包直接装上
+    # A. 下载（推荐：版本锁死，跑出来的数才一样）
+    ./install.sh --engine-source=download       # blender 4.2.23 + godot 4.3 + chrome-headless-shell + three.js，落到 vendor/
+    # B. 用系统已装的（apt/snap/brew），版本不符直接报错，不降级凑合
+    ./install.sh --engine-source=system         # 需要 export AFU_CHROME=$(which google-chrome)
+    # C. vendor/ 已经是齐的
+    ./install.sh                                # 只体检
+
+    ./install.sh --fix                          # 缺的 apt 包直接装上（ffmpeg/xvfb/node/npm/curl/unzip）
     ./install.sh --register                     # 把 SKILL.md 注册进 Hermes 技能目录
-    ./pack.sh size                              # 看各组件体积
-    ./pack.sh pack                              # -> dist/afu-engine-<日期>.tar.gz（约 1.4G，1-2 分钟）
-    ./pack.sh verify                            # sha256 + 包内 blender/chrome/godot/install.sh/SKILL.md
+    ./pack.sh pack                              # 打成 dist/afu-engine-<日期>.tar.gz（带 vendor，约 1.4G）
     ./pack.sh unpack dist/afu-engine-xxxx.tar.gz   # 解到当前目录并自动跑 install.sh
 
 实测：解到 `/tmp` 的副本 `BLENDER/THREE_RENDER/GODOT` 三个路径全部指向 `自己/vendor/...`，`run --backend three` 正常出片，
@@ -203,12 +210,18 @@ def command(sc, baked_path, frames, ctx): ...   # -> ([命令行], env或None)
 - blender：640x360 / 30fps / 2s / samples 12 → 202s（约 3.4s/帧）；320x180 / samples 8 → 0.9s/帧
 - godot：640x360 / 24fps / 3s（72帧）→ 约 0.2s/帧（首帧 ~1.1s 起引擎）
 
-带 glb（assets/afu_bot.glb，方块身/球头/红天线）三后端同场景成片，640x360 / 24fps / 3s：
+带 glb（assets/afu_bot.glb，方块身/球头/红天线）三后端同场景成片，640x360 / 24fps / 3s（示例片，链接可能失效）：
 - https://console2.yaisby.xyz/site/vid/afu_bot_three.mp4
 - https://console2.yaisby.xyz/site/vid/afu_bot_godot.mp4
 - https://console2.yaisby.xyz/site/vid/afu_bot_blender.mp4
 
-早期纯图元样片：`/site/vid/demo_three.mp4`、`/site/vid/demo_blender.mp4`
+本地复现：`python3 afu_engine.py run scene_glb_three.json --backend three`，成片在 `out/glb_three/`。
+
+## 场景里的路径
+
+`scene.json` 里 `objects[].src`、`audio.src`、`overlay.srt` 都可以写**相对路径**，相对的是这个 scene 文件自己所在的目录
+（例如 `scenes/v2_check.json` 里写 `../assets/test_import.obj`）。所以整个仓库搬到哪都能跑，不用改配置。
+也接受绝对路径。文件不存在会在加载时直接报错，不会拖到渲染阶段才炸。
 
 ## 目录
 
@@ -221,7 +234,7 @@ def command(sc, baked_path, frames, ctx): ...   # -> ([命令行], env或None)
 - `assets/make_test_glb.py` 造测试 glb
 - `scene_*.json` 示例配方（`scene_cake.json` 最简、`scene_glb_*.json` 带模型、`scene_showcase_*.json` 正式片；
   旧的 `job_*.json` 已全部按新规范迁移，那批文件里内嵌的 `engine` 改成出片时用 `--backend`）
-- `scratch/` 一次性调试脚本（校准 / 测雾 / 探环境等），不属于运行时，只留档
+- `scratch/` 一次性调试脚本（校准 / 测雾 / 探环境等），不属于运行时，**不进仓库**（.gitignore）
 - `out/<name>/frames/` 帧序列，`out/<name>/<name>.mp4` 成片（不入 git）
 
 ## 坑（踩过的）

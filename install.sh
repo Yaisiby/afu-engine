@@ -1,65 +1,268 @@
 #!/usr/bin/env bash
-# afu-engine 安装 / 自检 —— 解包后在任意目录跑这一条
+# afu-engine 安装 / 自检
 #
-#   ./install.sh                 只体检：报告缺什么，给修复命令，不擅自安装
-#   ./install.sh --fix           缺的系统包用 sudo apt 装上（ffmpeg/xvfb）
-#   ./install.sh --register DIR  把 SKILL.md 注册进 Hermes 技能目录 DIR
-#                                (不给 DIR 时用 $HERMES_HOME/skills 或 ~/.hermes/skills)
+#   ./install.sh                          只体检：报告缺什么，给修复命令，不擅自安装
+#   ./install.sh --engine-source=download 缺的引擎从上游下载到 vendor/（哈希锁定版本）
+#   ./install.sh --engine-source=system   用系统已装的引擎（版本不符直接报错，不降级凑合）
+#   ./install.sh --fix                    缺的系统包用 sudo apt 装上（ffmpeg/xvfb/node）
+#   ./install.sh --register [DIR]         把 SKILL.md 注册进 Hermes 技能目录
 #
-# 设计原则：先报告再动手，系统包不偷偷装。
+# 两条引擎路径是「同一份代码的两个入口」，不是两个版本：
+#   download = vendor/ 里放我们锁定的那份二进制，谁跑都是同一个数
+#   system   = 用 apt/snap/brew 装的那份，装不上或版本不对就拒绝启动
+#
+# 设计原则：先报告再动手；系统包不偷偷装；引擎版本对不上宁可报错也不凑合。
 set -uo pipefail
 cd "$(dirname "$0")"
+ROOT="$(pwd)"
 
 PY="${AFU_PY:-python3}"
-MODE="${1:-}"
+MODE=""
+REG_DIR=""
+ENGINE_SOURCE="auto"
 MISSING=()
 
+# ---- 版本锁：换版本要同时改这些和 SHA，否则像素对不上 ----
+BLENDER_VER="4.2.23"
+GODOT_VER="4.3-stable"
+GODOT_MIN="4.3"
+CHROME_VER="131.0.6778.204"
+THREE_VER="0.169.0"
+PUPPETEER_VER="23.11.1"
+
 say() { printf '%s\n' "$*"; }
+err() { printf '%s\n' "$*" >&2; }
 banner() { say ""; say "=== $* ==="; }
 
+usage() {
+  sed -n '3,13p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --engine-source=*) ENGINE_SOURCE="${1#*=}" ;;
+    --engine-source) shift; ENGINE_SOURCE="${1:-}" ;;
+    --fix) MODE="--fix" ;;
+    --register|--skill)
+      MODE="--register"
+      if [ $# -gt 1 ] && [ "${2#-}" = "$2" ]; then REG_DIR="$2"; shift; fi ;;
+    -h|--help) usage; exit 0 ;;
+    *) err "未知参数: $1"; usage; exit 2 ;;
+  esac
+  shift
+done
+
+case "$ENGINE_SOURCE" in
+  auto|download|system) ;;
+  *) err "--engine-source 只能是 download / system / auto（收到: $ENGINE_SOURCE）"; exit 2 ;;
+esac
+
+need() { command -v "$1" >/dev/null 2>&1; }
+
+# ---------------------------------------------------------------- 下载安装
+dl() {  # dl URL DEST
+  curl -fL --retry 2 --connect-timeout 20 --progress-bar -o "$2" "$1"
+}
+
+sha_check() {  # sha_check FILE EXPECTED
+  local got
+  got="$(sha256sum "$1" | awk '{print $1}')"
+  if [ "$got" = "$2" ]; then say "  [OK]   sha256 $2"; return 0; fi
+  err "  [FAIL] sha256 不符：期望 $2，实际 $got"; return 1
+}
+
+fetch_blender() {
+  banner "下载 Blender $BLENDER_VER（约 300MB）"
+  mkdir -p vendor
+  local tar="vendor/.blender-$BLENDER_VER.tar.xz"
+  local mirrors=(
+    "https://mirrors.tuna.tsinghua.edu.cn/blender/release/Blender4.2/blender-$BLENDER_VER-linux-x64.tar.xz"
+    "https://download.blender.org/release/Blender4.2/blender-$BLENDER_VER-linux-x64.tar.xz"
+    "https://mirrors.aliyun.com/blender/release/Blender4.2/blender-$BLENDER_VER-linux-x64.tar.xz"
+  )
+  local sums=(
+    "https://mirrors.tuna.tsinghua.edu.cn/blender/release/Blender4.2/blender-$BLENDER_VER.sha256"
+    "https://download.blender.org/release/Blender4.2/blender-$BLENDER_VER.sha256"
+  )
+  local u ok=0 sha=""
+  for u in "${mirrors[@]}"; do
+    say "  源: $u"
+    if dl "$u" "$tar"; then ok=1; break; fi
+    say "  这个源不行，换下一个"
+  done
+  [ $ok -eq 1 ] || { err "Blender 下载失败，所有源都不通"; return 1; }
+
+  for u in "${sums[@]}"; do
+    sha="$(curl -fsL --max-time 25 "$u" 2>/dev/null | awk '/blender-.*-linux-x64\.tar\.xz$/{print $1; exit}')"
+    [ -n "$sha" ] && break
+  done
+  if [ -n "$sha" ]; then
+    sha_check "$tar" "$sha" || { rm -f "$tar"; return 1; }
+  else
+    err "  [WARN] 拿不到官方 sha256，这条没做哈希校验"
+  fi
+
+  say "  解包 -> vendor/blender/"
+  rm -rf vendor/blender.part
+  mkdir -p vendor/blender.part
+  tar -xf "$tar" -C vendor/blender.part || return 1
+  rm -rf vendor/blender
+  mv "vendor/blender.part/blender-$BLENDER_VER-linux-x64" vendor/blender || return 1
+  rmdir vendor/blender.part 2>/dev/null
+  rm -f "$tar"
+  say "  $(vendor/blender/blender --version 2>/dev/null | head -1)"
+}
+
+fetch_godot() {
+  banner "下载 Godot $GODOT_VER（约 100MB）"
+  mkdir -p vendor/godot
+  local name="Godot_v${GODOT_VER}_linux.x86_64.zip"
+  local official="https://downloads.godotengine.org/?version=${GODOT_VER%-stable}&flavor=stable&slug=linux.x86_64.zip"
+  local gh="https://github.com/godotengine/godot-builds/releases/download/${GODOT_VER}/$name"
+  local sources=(
+    "$official"
+    "https://ghfast.top/$gh"
+    "https://gh-proxy.com/$gh"
+  )
+  local u ok=0
+  for u in "${sources[@]}"; do
+    say "  源: ${u:0:90}"
+    if curl -fL --retry 2 --connect-timeout 20 --max-time 900 --progress-bar -o "vendor/.$name" "$u" \
+       && unzip -tq "vendor/.$name" >/dev/null 2>&1; then ok=1; break; fi
+    say "  这个源不行，换下一个"
+    rm -f "vendor/.$name"
+  done
+  [ $ok -eq 1 ] || { err "Godot 下载失败，所有源都不通"; return 1; }
+
+  say "  解包 -> vendor/godot/"
+  unzip -oq "vendor/.$name" -d vendor/godot || return 1
+  rm -f "vendor/.$name"
+  chmod +x vendor/godot/Godot_v* 2>/dev/null
+  local bin; bin="$(ls vendor/godot/Godot_v* 2>/dev/null | head -1)"
+  [ -n "$bin" ] || { err "解包后没找到 Godot 可执行文件"; return 1; }
+  say "  $("$bin" --version 2>/dev/null | head -1 || echo "（--version 无输出，headless 下正常）")"
+}
+
+fetch_three() {
+  banner "安装 three.js $THREE_VER + puppeteer-core（约 20MB）"
+  need npm || { err "没有 npm，先装 nodejs/npm"; return 1; }
+  mkdir -p vendor/three-render
+  local reg="https://registry.npmmirror.com"
+  ( cd vendor/three-render && \
+    npm install --no-audit --no-fund --silent --registry="$reg" \
+      "three@$THREE_VER" "puppeteer-core@$PUPPETEER_VER" ) \
+  || ( cd vendor/three-render && \
+       npm install --no-audit --no-fund --silent \
+         "three@$THREE_VER" "puppeteer-core@$PUPPETEER_VER" ) \
+  || { err "npm install 失败"; return 1; }
+  say "  three $(node -e "console.log(require('./vendor/three-render/node_modules/three/package.json').version)" 2>/dev/null)"
+}
+
+fetch_chrome() {
+  banner "下载 chrome-headless-shell $CHROME_VER（约 100MB）"
+  local url="https://storage.googleapis.com/chrome-for-testing-public/$CHROME_VER/linux64/chrome-headless-shell-linux64.zip"
+  mkdir -p vendor/three-render/chrome
+  dl "$url" vendor/.chs.zip || { err "chrome-headless-shell 下载失败"; return 1; }
+  unzip -oq vendor/.chs.zip -d vendor/three-render/chrome/ || return 1
+  rm -f vendor/.chs.zip
+  chmod +x vendor/three-render/chrome/chrome-headless-shell-linux64/chrome-headless-shell
+  say "  OK"
+}
+
+# ---------------------------------------------------------------- 系统引擎
+sys_blender() {
+  if need blender; then
+    say "  [OK]   $(blender --version 2>/dev/null | head -1)（系统）"
+    return 0
+  fi
+  say "  [MISS] 系统没有 blender"
+  return 1
+}
+
+sys_godot() {
+  local bin=""
+  if need godot4; then bin="$(command -v godot4)"
+  elif need godot; then bin="$(command -v godot)"
+  elif need Godot; then bin="$(command -v Godot)"; fi
+  if [ -z "$bin" ]; then
+    say "  [MISS] 系统没有 godot（apt 的 godot3 不算）"
+    return 1
+  fi
+  local v; v="$("$bin" --version 2>/dev/null | head -1 | sed 's/^v//')"
+  say "  [OK]   godot $v（$bin）"
+  if [ "${v%%.*}" -lt 4 ] 2>/dev/null || [ "${v#"$GODOT_MIN"}" = "$v" ]; then
+    err "  [FAIL] 需要 $GODOT_MIN 及以上，系统这份是 $v —— 拒绝启动，请装 vendor 版或升级"
+    return 1
+  fi
+  return 0
+}
+
+sys_chrome() {
+  local c=""
+  for c in google-chrome chrome-headless-shell chromium chromium-browser; do
+    if need "$c"; then
+      say "  [OK]   $c -> $(command -v "$c")"
+      say "         用 system 模式请 export AFU_CHROME=$(command -v "$c")"
+      return 0
+    fi
+  done
+  say "  [MISS] 系统没有 chrome/chromium"
+  return 1
+}
+
+# ---------------------------------------------------------------- 体检
 banner "1) Python"
-if command -v "$PY" >/dev/null 2>&1; then
+if need "$PY"; then
   say "  [OK]   $PY $("$PY" -c 'import sys;print(sys.version.split()[0])')"
 else
-  say "  [MISS] 没有 $PY，先装 python3"; exit 1
+  err "  [MISS] 没有 $PY，先装 python3"; exit 1
 fi
 
-banner "2) 系统依赖（不在 vendor 里，需自己装）"
-if command -v ffmpeg >/dev/null 2>&1; then
-  say "  [OK]   ffmpeg"
-else say "  [MISS] ffmpeg"; MISSING+=("ffmpeg"); fi
+banner "2) 系统依赖"
+if need ffmpeg; then say "  [OK]   ffmpeg"; else say "  [MISS] ffmpeg"; MISSING+=("ffmpeg"); fi
+if need xvfb-run; then say "  [OK]   xvfb"; else say "  [MISS] xvfb"; MISSING+=("xvfb"); fi
+if need node; then say "  [OK]   node $(node -v 2>/dev/null)"; else say "  [MISS] node"; MISSING+=("nodejs"); fi
+if need npm; then say "  [OK]   npm $(npm -v 2>/dev/null)"; else say "  [MISS] npm"; MISSING+=("npm"); fi
+if need curl; then say "  [OK]   curl"; else say "  [MISS] curl"; MISSING+=("curl"); fi
+if need unzip; then say "  [OK]   unzip"; else say "  [MISS] unzip"; MISSING+=("unzip"); fi
+if need taskset; then say "  [OK]   taskset（util-linux）"; else say "  [MISS] taskset"; MISSING+=("util-linux"); fi
 
-if command -v xvfb-run >/dev/null 2>&1; then
-  say "  [OK]   xvfb"
-else say "  [MISS] xvfb"; MISSING+=("xvfb"); fi
-
-if command -v node >/dev/null 2>&1; then
-  say "  [OK]   node $(node -v 2>/dev/null)"
-else say "  [MISS] node"; MISSING+=("nodejs"); fi
-
-if command -v taskset >/dev/null 2>&1; then
-  say "  [OK]   taskset（util-linux）"
-else say "  [MISS] taskset"; MISSING+=("util-linux"); fi
-
-banner "3) vendor（自包含的 blender / chrome / godot）"
-if [ -x vendor/blender/blender ]; then
-  BV=$(vendor/blender/blender --version 2>/dev/null | head -1)
-  say "  [OK]   blender ${BV:-?}"
-else
-  say "  [MISS] vendor/blender/blender（解包不完整？）"
+banner "3) 引擎（--engine-source=$ENGINE_SOURCE）"
+if [ "$ENGINE_SOURCE" = "download" ]; then
+  [ -x vendor/blender/blender ] || fetch_blender
+  ls vendor/godot/Godot_v* >/dev/null 2>&1 || fetch_godot
+  [ -d vendor/three-render/node_modules/three ] || fetch_three
+  [ -d vendor/three-render/node_modules/puppeteer-core ] || fetch_three
+  [ -x vendor/three-render/chrome/chrome-headless-shell-linux64/chrome-headless-shell ] || fetch_chrome
 fi
 
-if [ -d vendor/three-render/node_modules/three ]; then
-  say "  [OK]   three.js"
-else say "  [MISS] vendor/three-render/node_modules/three"; fi
+if [ "$ENGINE_SOURCE" = "system" ]; then
+  say "  用系统已装引擎（不往 vendor/ 写任何东西）"
+  sys_blender
+  sys_godot
+  sys_chrome
+  # three.js 是 JS 依赖不是引擎，system 模式也要有
+  [ -d vendor/three-render/node_modules/three ] || fetch_three
+fi
 
-if [ -x vendor/three-render/chrome/chrome-headless-shell-linux64/chrome-headless-shell ]; then
-  say "  [OK]   chrome-headless-shell"
-else say "  [MISS] vendor/three-render/chrome/.../chrome-headless-shell"; fi
+if [ "$ENGINE_SOURCE" = "auto" ]; then
+  if [ -x vendor/blender/blender ]; then
+    say "  [OK]   blender $(vendor/blender/blender --version 2>/dev/null | head -1)"
+  else say "  [MISS] vendor/blender/blender（用 --engine-source=download 装，或 =system 用系统的）"; fi
+  if [ -d vendor/three-render/node_modules/three ]; then say "  [OK]   three.js"
+  else say "  [MISS] vendor/three-render/node_modules/three"; fi
+  if [ -x vendor/three-render/chrome/chrome-headless-shell-linux64/chrome-headless-shell ]; then
+    say "  [OK]   chrome-headless-shell"
+  else say "  [MISS] vendor/three-render/chrome/.../chrome-headless-shell（或用 =system + AFU_CHROME）"; fi
+  if ls vendor/godot/Godot_v* >/dev/null 2>&1; then
+    say "  [OK]   godot $(ls vendor/godot/Godot_v* | head -1 | sed 's#.*/##')"
+  else say "  [MISS] vendor/godot/Godot_v*"; fi
+fi
 
-if ls vendor/godot/Godot_v* >/dev/null 2>&1; then
-  say "  [OK]   godot $(ls vendor/godot/Godot_v* | head -1 | sed 's#.*/##')"
-else say "  [MISS] vendor/godot/Godot_v*"; fi
+if [ "$ENGINE_SOURCE" = "system" ] && [ ! -x vendor/blender/blender ]; then
+  export AFU_BLENDER="${AFU_BLENDER:-$(command -v blender 2>/dev/null)}"
+  say "  已临时设 AFU_BLENDER=$AFU_BLENDER（只对这个进程有效，长期用请写进 shell 配置）"
+fi
 
 banner "4) 引擎整体体检"
 "$PY" afu_engine.py check
@@ -81,14 +284,13 @@ if [ ${#MISSING[@]} -gt 0 ]; then
   fi
 fi
 
-if [ "$MODE" = "--register" ] || [ "$MODE" = "--skill" ]; then
-  HERE="$(pwd)"
-  DEST="${2:-${HERMES_HOME:-$HOME/.hermes}/skills}"
+if [ "$MODE" = "--register" ]; then
+  DEST="${REG_DIR:-${HERMES_HOME:-$HOME/.hermes}/skills}"
   TARGET="$DEST/afu-engine-unified-render"
-  mkdir -p "$TARGET"
-  cp SKILL.md "$TARGET/SKILL.md"
-  "$PY" - "$TARGET/SKILL.md" "$HERE" <<'PYEOF'
-import sys, re
+  mkdir -p "$TARGET" || exit 1
+  cp SKILL.md "$TARGET/SKILL.md" || exit 1
+  "$PY" - "$TARGET/SKILL.md" "$ROOT" <<'PYEOF'
+import sys
 p, here = sys.argv[1], sys.argv[2]
 s = open(p, encoding="utf-8").read()
 s = s.replace("/opt/data/projects/afu-engine", here)
