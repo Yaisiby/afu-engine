@@ -58,8 +58,19 @@ Godot 可执行文件是**自动探测**的：`resolve_godot()` 依次扫 `AFU_G
     ./pack.sh pack                              # 打成 dist/afu-engine-<日期>.tar.gz（带 vendor，约 1.4G）
     ./pack.sh unpack dist/afu-engine-xxxx.tar.gz   # 解到当前目录并自动跑 install.sh
 
-实测：解到 `/tmp` 的副本 `BLENDER/THREE_RENDER/GODOT` 三个路径全部指向 `自己/vendor/...`，`run --backend three` 正常出片，
-原目录完全不参与 —— 这就是「可搬运」的证据。**看 `afu_paths.THREE_RENDER` 的实际值，别看跑没跑通**（本机原路径还在时会骗人）。
+2026-12-06 全流程实测（从裸仓库装起）：
+
+    git clone <repo> /tmp/x        # 2.8 MB，vendor 不进 git
+    ./install.sh --engine-source=download
+    python3 afu_engine.py run scene_glb_{three,godot,blender}.json --backend ...
+
+Blender 走 TUNA 镜像 1.3G、Godot 走 ghfast 镜像 107M、chrome-headless-shell 走 npmmirror 113M、three.js 走 npm；
+装完 `check` 三后端全 OK。三份成片与原仓库逐帧比对 **12/12 帧像素差 0**。
+本机这条线 `download.blender.org` 403、`github.com` 不通、`storage.googleapis.com` 只有 ~30KB/s，
+所以脚本里的源顺序是「国内镜像优先、官方兜底」，并且 `--speed-limit 8192 --speed-time 20`：卡住 20 秒就换源，不干等。
+
+早先解包的副本里 `BLENDER/THREE_RENDER/GODOT` 三个路径全部指向 `自己/vendor/...`，原目录完全不参与 —— 这就是「可搬运」的证据。
+**看 `afu_paths.THREE_RENDER` 的实际值，别看跑没跑通**（本机原路径还在时会骗人）。
 
 **搬不动的部分**（换机要单独处理，install.sh 会点名）：
 

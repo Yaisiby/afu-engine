@@ -162,10 +162,23 @@ fetch_three() {
 }
 
 fetch_chrome() {
-  banner "下载 chrome-headless-shell $CHROME_VER（约 100MB）"
-  local url="https://storage.googleapis.com/chrome-for-testing-public/$CHROME_VER/linux64/chrome-headless-shell-linux64.zip"
+  banner "下载 chrome-headless-shell $CHROME_VER（约 110MB）"
+  local z="linux64/chrome-headless-shell-linux64.zip"
+  local sources=(
+    "https://cdn.npmmirror.com/binaries/chrome-for-testing/$CHROME_VER/$z"
+    "https://storage.googleapis.com/chrome-for-testing-public/$CHROME_VER/$z"
+  )
   mkdir -p vendor/three-render/chrome
-  dl "$url" vendor/.chs.zip || { err "chrome-headless-shell 下载失败"; return 1; }
+  local u ok=0
+  for u in "${sources[@]}"; do
+    say "  源: $u"
+    if DL_MAX=600 dl "$u" vendor/.chs.zip && unzip -tq vendor/.chs.zip >/dev/null 2>&1; then
+      ok=1; break
+    fi
+    say "  这个源不行，换下一个"
+    rm -f vendor/.chs.zip
+  done
+  [ $ok -eq 1 ] || { err "chrome-headless-shell 下载失败"; return 1; }
   unzip -oq vendor/.chs.zip -d vendor/three-render/chrome/ || return 1
   rm -f vendor/.chs.zip
   chmod +x vendor/three-render/chrome/chrome-headless-shell-linux64/chrome-headless-shell
