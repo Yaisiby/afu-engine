@@ -60,8 +60,10 @@ esac
 need() { command -v "$1" >/dev/null 2>&1; }
 
 # ---------------------------------------------------------------- 下载安装
-dl() {  # dl URL DEST
-  curl -fL --retry 2 --connect-timeout 20 --progress-bar -o "$2" "$1"
+dl() {  # dl URL DEST  —— 卡住不动 20 秒就放弃，别干等 15 分钟
+  curl -fL --retry 1 --connect-timeout 15 \
+       --speed-limit 8192 --speed-time 20 --max-time "${DL_MAX:-600}" \
+       --progress-bar -o "$2" "$1"
 }
 
 sha_check() {  # sha_check FILE EXPECTED
@@ -120,15 +122,16 @@ fetch_godot() {
   local official="https://downloads.godotengine.org/?version=${GODOT_VER%-stable}&flavor=stable&slug=linux.x86_64.zip"
   local gh="https://github.com/godotengine/godot-builds/releases/download/${GODOT_VER}/$name"
   local sources=(
-    "$official"
     "https://ghfast.top/$gh"
     "https://gh-proxy.com/$gh"
+    "$official"
   )
   local u ok=0
   for u in "${sources[@]}"; do
     say "  源: ${u:0:90}"
-    if curl -fL --retry 2 --connect-timeout 20 --max-time 900 --progress-bar -o "vendor/.$name" "$u" \
-       && unzip -tq "vendor/.$name" >/dev/null 2>&1; then ok=1; break; fi
+    if DL_MAX=300 dl "$u" "vendor/.$name" && unzip -tq "vendor/.$name" >/dev/null 2>&1; then
+      ok=1; break
+    fi
     say "  这个源不行，换下一个"
     rm -f "vendor/.$name"
   done
