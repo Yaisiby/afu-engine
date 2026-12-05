@@ -26,10 +26,24 @@ import afu_scene          # noqa: E402  配方解析 / 烘焙 / 单一几何来�
 import afu_sanitize      # noqa: E402  出片后处理：抹引擎与编码器指纹
 
 BACKENDS = os.path.join(ROOT, "backends")
-BLENDER = "/opt/data/tools/blender/blender"
-THREE_RENDER = "/opt/data/projects/three-render"
+VENDOR = os.path.join(ROOT, "vendor")
+
+
+def _prefer(*cands):
+    """自包含优先：先找 vendor/，找不到再回落系统路径。"""
+    for c in cands:
+        if c and (os.path.isfile(c) or os.path.isdir(c)):
+            return c
+    return cands[-1]
+
+
+BLENDER = _prefer(os.path.join(VENDOR, "blender", "blender"),
+                  "/opt/data/tools/blender/blender")
+THREE_RENDER = _prefer(os.path.join(VENDOR, "three-render"),
+                       "/opt/data/projects/three-render")
 GODOT_MIN_SHADOW = (4, 3, 0)
-GODOT_SEARCH_DIRS = ["/home/yaisby/work/tools/godot43", "/home/yaisby/work/tools/godot",
+GODOT_SEARCH_DIRS = [os.path.join(VENDOR, "godot"),
+                     "/home/yaisby/work/tools/godot43", "/home/yaisby/work/tools/godot",
                      "/home/yaisby/work/tools", "/opt/data/tools"]
 ALL_BACKENDS = ("three", "blender", "godot")
 NEUTRAL = ("t1", "t2", "t3")     # 对外文件名，不泄露引擎

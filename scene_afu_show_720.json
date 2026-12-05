@@ -1,0 +1,33 @@
+{
+ "width": 1280,
+ "height": 720,
+ "fps": 24,
+ "seconds": 8,
+ "camera": {
+  "radius": 6.0,
+  "height": 2.6,
+  "turns": 0.6,
+  "fov": 42,
+  "aim": [
+   0.0,
+   1.25,
+   0.0
+  ]
+ },
+ "objects": [
+  {
+   "type": "glb",
+   "src": "/opt/data/projects/afu-engine/assets/afu_bot.glb",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "scale": 1.0
+  }
+ ],
+ "name": "afu_show_720",
+ "render": {
+  "samples": 14
+ }
+}

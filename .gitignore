@@ -6,3 +6,7 @@ __pycache__/
 # 临时烘焙产物
 *.baked.json
 .frames/
+# 引擎二进制（vendor 硬链，2.4G，不进 git；用 ./pack.sh 打包搬运）
+vendor/
+# pack.sh 产出
+dist/

@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# afu-engine 自包含打包 / 解包
+#
+#   ./pack.sh pack              打包 vendor/ + 代码 + 场景 -> dist/afu-engine-<日期>.tar.gz
+#   ./pack.sh verify            校验包完整性（sha256）
+#   ./pack.sh unpack <包>       解到当前目录，得到可直接跑的完整引擎
+#   ./pack.sh size              看 vendor 各组件占多少
+#
+# 说明：
+# - vendor/ 里的 blender / chrome / godot 是硬链进来的，本机不额外占盘；
+#   但打包出去就是真拷贝，压缩后约 1.0-1.2G。
+# - 跨机器要求：同样的 x86_64 Linux + glibc 不早于本机（Ubuntu 24.04 / glibc 2.39）。
+# - ffmpeg 走系统 /usr/bin（依赖 215 个系统 .so），不在 vendor 里；
+#   目标机没有 ffmpeg 时 apt install ffmpeg，或自行换静态编译版。
+set -euo pipefail
+CALLER_PWD="$PWD"          # unpack 要解到调用者所在目录，不是脚本所在目录
+cd "$(dirname "$0")"
+
+STAMP="$(date +%Y%m%d)"
+PKG="dist/afu-engine-${STAMP}.tar.gz"
+
+usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
+
+case "${1:-}" in
+  size)
+    echo "vendor 各组件（disk 实占 / 包内真体积）："
+    du -sh vendor/* 2>/dev/null
+    echo
+    du -sh --apparent-size vendor
+    ;;
+
+  pack)
+    mkdir -p dist
+    PKG="dist/afu-engine-${STAMP}.tar.gz"
+    echo "[pack] 收集中... (代码 + backends + vendor + 场景，排除 out/ dist/ .git)"
+    tar --exclude='./out' --exclude='./dist' --exclude='./.git' \
+        --exclude='__pycache__' --exclude='*.pyc' --exclude='*.baked.json' \
+        --exclude='./.frames' \
+        --transform 's,^\.$,afu-engine,' --transform 's,^\./,afu-engine/,' \
+        -czf "$PKG" -C . .
+    ( cd dist && sha256sum "$(basename "$PKG")" > "$(basename "$PKG").sha256" )
+    echo "[pack] 好了: $PKG"
+    ls -lh "$PKG" | awk '{print "       大小 " $5}'
+    echo "[pack] 校验收在 $PKG.sha256"
+    ;;
+
+  verify)
+    f="${2:-$(ls -t dist/*.tar.gz 2>/dev/null | head -1)}"
+    [ -n "$f" ] || { echo "dist/ 里没有包，先 ./pack.sh pack"; exit 1; }
+    ( cd "$(dirname "$f")" && sha256sum -c "$(basename "$f").sha256" )
+    tar -tzf "$f" > /tmp/afu_pack_list.txt
+    echo "[verify] 包内 $(wc -l < /tmp/afu_pack_list.txt) 个条目"
+    grep -c 'vendor/blender/blender$' /tmp/afu_pack_list.txt | sed 's/^/[verify] blender 可执行: /'
+    grep -c 'vendor/three-render/chrome' /tmp/afu_pack_list.txt | sed 's/^/[verify] chrome 文件数: /'
+    grep -c 'vendor/godot/Godot_v' /tmp/afu_pack_list.txt | sed 's/^/[verify] godot 二进制: /'
+    ;;
+
+  unpack)
+    f="${2:-}"
+    [ -n "$f" ] || { echo "用法: ./pack.sh unpack <包.tar.gz>"; exit 1; }
+    d="$(tar -tzf "$f" 2>/dev/null | sed -n '2p' | cut -d/ -f1 || true)"
+    [ -n "$d" ] || d="afu-engine"
+    tar -xzf "$f" -C "$CALLER_PWD"
+    echo "[unpack] 解到 $CALLER_PWD/$d"
+    ( cd "$CALLER_PWD/$d" && ./pack.sh check )
+    ;;
+
+  check)
+    PY="${AFU_PY:-python3}"
+    "$PY" afu_engine.py check
+    ;;
+
+  *) usage ;;
+esac

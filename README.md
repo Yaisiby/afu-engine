@@ -25,8 +25,39 @@
 `xvfb-run -a -s "-screen 0 WxHx24" godot --path backends/godot --rendering-driver opengl3 --resolution WxH -- scene.json frames/`，
 CPU 用 `taskset -c 0-3` 限 4 线程（家机 6 核，不超 75%）。
 
-Godot 可执行文件是**自动探测**的：`resolve_godot()` 依次扫 `AFU_GODOT` → work/tools/godot43 → work/tools → /opt/data/tools，
+Godot 可执行文件是**自动探测**的：`resolve_godot()` 依次扫 `AFU_GODOT` → `vendor/godot/` → work/tools/godot43 → work/tools → /opt/data/tools，
 每个候选跑 `--version` 取最高版本；低于 4.3 打警告（阴影不出图）。强制指定某版：`AFU_GODOT=/path/to/Godot_v4.x`（env 优先，不再自动挑）。
+
+## 自包含（vendor/）与搬运
+
+引擎的可执行依赖都收在 `vendor/` 里，路径解析是**先 vendor 后系统**（`_prefer()`）：
+
+| vendor 子目录 | 内容 | 体积 |
+|---|---|---|
+| `vendor/blender/` | Blender 4.2.23 LTS 整目录 | 1.3G |
+| `vendor/three-render/` | chrome-headless-shell + node_modules(three) | 1.1G |
+| `vendor/godot/` | Godot 4.3 单一可执行 | 107M |
+
+本机这三份是**硬链**（`sudo cp -al`，blender 属 root 必须 sudo），所以 `vendor/` 看着 2.4G，实际不额外占盘。
+`vendor/` 不进 git（见 .gitignore）。
+
+搬运 / 交接给别人的机器：
+
+    ./pack.sh size                              # 看各组件体积
+    ./pack.sh pack                              # -> dist/afu-engine-<日期>.tar.gz（约 1.4G，1-2 分钟）
+    ./pack.sh verify                            # sha256 + 包内 blender/chrome/godot 存在性
+    ./pack.sh unpack dist/afu-engine-xxxx.tar.gz   # 解到当前目录并自动跑 check（实测 31 秒解完）
+
+实测：解到 `/tmp` 的副本 `BLENDER/THREE_RENDER/GODOT` 三个路径全部指向 `自己/vendor/...`，`run --backend three` 正常出片，
+原目录完全不参与 —— 这就是「可搬运」的证据。
+
+**搬不动的部分**（换机要单独处理）：
+
+- `ffmpeg` 走系统 `/usr/bin/ffmpeg`，`ldd` 挂 215 个系统 .so，没塞进 vendor。目标机 `apt install ffmpeg`，或换 johnvansickle 静态编译版再改 `_prefer()` 第一项。
+- `xvfb`、`libgl1-mesa-dri`(llvmpipe)、`node` 也是系统包，`apt install xvfb mesa-utils nodejs`。
+- 架构锁死 x86_64 Linux，glibc 不能早于本机（Ubuntu 24.04 / glibc 2.39）。
+
+注意：后端清单目前是代码里写死的三个名字（`ALL_BACKENDS`），加第四个要改 `render()` 分发 —— 是「可换」，不是「插件式即插即用」。
 
 ## scene.json 规范（权威在 `afu_scene.py` 顶部注释）
 
