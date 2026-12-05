@@ -143,6 +143,8 @@ func _build() -> void:
 	env.ambient_light_color = _c(wd["ambient_color"])
 	env.ambient_light_energy = float(wd["ambient_energy"]) * amb_scale
 	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	if OS.get_environment("AFU_RL_DISABLED") == "1":
+		env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	var fogv = wd.get("fog")
 	var fog: Dictionary = fogv if fogv is Dictionary else {}
 	if fog.size() > 0:
@@ -165,7 +167,11 @@ func _build() -> void:
 	var gmat := StandardMaterial3D.new()
 	gmat.albedo_color = _c(gr["color"])
 	gmat.roughness = float(gr["roughness"])
+	if OS.get_environment("AFU_GND_ROUGH1") == "1":
+		gmat.roughness = 1.0
 	gmat.metallic = 0.0
+	if no_spec:
+		gmat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 	gm.material = gmat
 	var ground := MeshInstance3D.new()
 	ground.mesh = gm
@@ -178,6 +184,8 @@ func _build() -> void:
 	sun.light_energy = float(li["energy"]) * sun_scale
 	sun.light_color = _c(li["color"])
 	sun.shadow_enabled = true
+	if OS.get_environment("AFU_NO_SHADOW") == "1":
+		sun.shadow_enabled = false
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	# 视锥越小，单像素覆盖的场景范围越小 → 阴影边缘越锐；three 那边 frustum 只有 ±12
 	var smd := OS.get_environment("AFU_SHADOW_MAXD")
@@ -195,6 +203,8 @@ func _build() -> void:
 	# softness 在配方里是角度（度），Blender 的 sun.data.angle 也用弧度换算过；
 	# Godot 的 light_angular_distance 收弧度，直接塞 1.5 会被当成 86° → 阴影糊成一片
 	sun.light_angular_distance = deg_to_rad(float(li["softness"]))
+	if OS.get_environment("AFU_LIGHT_INDIRECT") == "0":
+		sun.light_indirect_energy = 0.0
 	# look_at 的 up 与视线平行会退化（正上方打光时），换一个垂直向量
 	var up := Vector3.UP if abs(d.normalized().y) < 0.99 else Vector3.BACK
 	sun.look_at_from_position(d * 40.0, Vector3.ZERO, up)
