@@ -43,21 +43,38 @@ Godot 可执行文件是**自动探测**的：`resolve_godot()` 依次扫 `AFU_G
 
 搬运 / 交接给别人的机器：
 
+    ./install.sh                                # 体检：Python / 系统包 / vendor / 三个后端，缺什么报什么
+    ./install.sh --fix                          # 缺的 apt 包直接装上
+    ./install.sh --register                     # 把 SKILL.md 注册进 Hermes 技能目录
     ./pack.sh size                              # 看各组件体积
     ./pack.sh pack                              # -> dist/afu-engine-<日期>.tar.gz（约 1.4G，1-2 分钟）
-    ./pack.sh verify                            # sha256 + 包内 blender/chrome/godot 存在性
-    ./pack.sh unpack dist/afu-engine-xxxx.tar.gz   # 解到当前目录并自动跑 check（实测 31 秒解完）
+    ./pack.sh verify                            # sha256 + 包内 blender/chrome/godot/install.sh/SKILL.md
+    ./pack.sh unpack dist/afu-engine-xxxx.tar.gz   # 解到当前目录并自动跑 install.sh
 
 实测：解到 `/tmp` 的副本 `BLENDER/THREE_RENDER/GODOT` 三个路径全部指向 `自己/vendor/...`，`run --backend three` 正常出片，
-原目录完全不参与 —— 这就是「可搬运」的证据。
+原目录完全不参与 —— 这就是「可搬运」的证据。**看 `afu_paths.THREE_RENDER` 的实际值，别看跑没跑通**（本机原路径还在时会骗人）。
 
-**搬不动的部分**（换机要单独处理）：
+**搬不动的部分**（换机要单独处理，install.sh 会点名）：
 
-- `ffmpeg` 走系统 `/usr/bin/ffmpeg`，`ldd` 挂 215 个系统 .so，没塞进 vendor。目标机 `apt install ffmpeg`，或换 johnvansickle 静态编译版再改 `_prefer()` 第一项。
-- `xvfb`、`libgl1-mesa-dri`(llvmpipe)、`node` 也是系统包，`apt install xvfb mesa-utils nodejs`。
+- `ffmpeg` 走系统 `/usr/bin/ffmpeg`，`ldd` 挂 215 个系统 .so，没塞进 vendor。目标机 `apt install ffmpeg`，或换 johnvansickle 静态编译版再改 `afu_paths.py` 的解析顺序。
+- `xvfb`、`libgl1-mesa-dri`(llvmpipe)、`node`、`taskset`(util-linux) 也是系统包，`apt install xvfb nodejs util-linux`。
 - 架构锁死 x86_64 Linux，glibc 不能早于本机（Ubuntu 24.04 / glibc 2.39）。
 
-注意：后端清单目前是代码里写死的三个名字（`ALL_BACKENDS`），加第四个要改 `render()` 分发 —— 是「可换」，不是「插件式即插即用」。
+## 后端是插件（加引擎不用改调度器）
+
+`afu_engine.py` 启动时扫 `backends/*_backend.py`，每个模块自报：
+
+```python
+NAME = "myengine"          # --backend myengine
+LABEL = "MyEngine (人看的描述)"
+def check(ctx): ...        # -> (可用吗, [缺什么])，ctx 里是各后端路径
+def command(sc, baked_path, frames, ctx): ...   # -> ([命令行], env或None)
+```
+
+加第四个渲染器 = 往 `backends/` 放一个文件，`check` 立刻能看到。规矩：必须自己出 `%04d.png` 到 `frames/`，
+合片和洗元数据由调度器统一做；不许写死绝对路径，路径从 `ctx` 拿。详见 `backends/README.md`。
+
+边界：这是**启动时扫目录**的插件发现，不是运行中热插拔编译好的 .so，别对外说成后者。
 
 ## scene.json 规范（权威在 `afu_scene.py` 顶部注释）
 

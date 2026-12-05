@@ -24,77 +24,50 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
 import afu_scene          # noqa: E402  配方解析 / 烘焙 / 单一几何来源
 import afu_sanitize      # noqa: E402  出片后处理：抹引擎与编码器指纹
+import afu_paths         # noqa: E402  路径解析：vendor 优先，系统路径兜底
 
-BACKENDS = os.path.join(ROOT, "backends")
-VENDOR = os.path.join(ROOT, "vendor")
-
-
-def _prefer(*cands):
-    """自包含优先：先找 vendor/，找不到再回落系统路径。"""
-    for c in cands:
-        if c and (os.path.isfile(c) or os.path.isdir(c)):
-            return c
-    return cands[-1]
-
-
-BLENDER = _prefer(os.path.join(VENDOR, "blender", "blender"),
-                  "/opt/data/tools/blender/blender")
-THREE_RENDER = _prefer(os.path.join(VENDOR, "three-render"),
-                       "/opt/data/projects/three-render")
-GODOT_MIN_SHADOW = (4, 3, 0)
-GODOT_SEARCH_DIRS = [os.path.join(VENDOR, "godot"),
-                     "/home/yaisby/work/tools/godot43", "/home/yaisby/work/tools/godot",
-                     "/home/yaisby/work/tools", "/opt/data/tools"]
-ALL_BACKENDS = ("three", "blender", "godot")
+BACKENDS = afu_paths.BACKENDS
+VENDOR = afu_paths.VENDOR
+BLENDER = afu_paths.BLENDER
+THREE_RENDER = afu_paths.THREE_RENDER
+GODOT_SEARCH_DIRS = afu_paths.GODOT_SEARCH_DIRS
+resolve_godot = afu_paths.resolve_godot
 NEUTRAL = ("t1", "t2", "t3")     # 对外文件名，不泄露引擎
-_godot_cache = []
+_backends = []
 
 
-# ---------------- Godot 探测 ----------------
-def _godot_version(path):
-    try:
-        r = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=20)
-    except Exception:
-        return None
-    m = __import__("re").search(r"(\d+)\.(\d+)(?:\.(\d+))?",
-                                ((r.stdout or "") + " " + (r.stderr or "")).strip())
-    if not m:
-        return None
-    return (int(m.group(1)), int(m.group(2)), int(m.group(3) or 0)), m.group(0)
+# ---------------- 后端发现（插件式） ----------------
+def discover_backends(refresh=False):
+    """扫 backends/*_backend.py，每个模块自报 NAME/LABEL/check/command。
+
+    加新后端 = 往 backends/ 丢一个 <名字>_backend.py，不用改这个文件。
+    """
+    global _backends
+    if _backends and not refresh:
+        return _backends
+    import importlib
+    found = {}
+    if os.path.isdir(BACKENDS):
+        for f in sorted(os.listdir(BACKENDS)):
+            if not f.endswith("_backend.py"):
+                continue
+            mod_name = "backends." + f[:-3]
+            try:
+                m = importlib.import_module(mod_name)
+            except Exception as e:
+                print("[warn] 后端文件 %s 加载失败: %s" % (f, e))
+                continue
+            missing = [a for a in ("NAME", "LABEL", "check", "command") if not hasattr(m, a)]
+            if missing:
+                print("[warn] 后端 %s 没实现 %s，跳过" % (f, "/".join(missing)))
+                continue
+            found[m.NAME] = m
+    _backends = found
+    return found
 
 
-def resolve_godot(refresh=False):
-    global _godot_cache
-    if _godot_cache and not refresh:
-        return _godot_cache[0]
-    env = os.environ.get("AFU_GODOT")
-    if env and os.path.isfile(env) and os.access(env, os.X_OK):
-        v = _godot_version(env)
-        if v:
-            if v[0] < GODOT_MIN_SHADOW:
-                print("[warn] AFU_GODOT=%s 版本 %s 低于 4.3，阴影可能不出图" % (env, v[1]), file=sys.stderr)
-            _godot_cache = [(env, v[0], v[1])]
-            return _godot_cache[0]
-        print("[warn] AFU_GODOT=%s 不可用，改为自动探测" % env, file=sys.stderr)
-    found = []
-    for d in GODOT_SEARCH_DIRS:
-        if not os.path.isdir(d):
-            continue
-        for f in sorted(os.listdir(d)):
-            p = os.path.join(d, f)
-            if f.lower().startswith("godot") and os.path.isfile(p) and os.access(p, os.X_OK):
-                v = _godot_version(p)
-                if v:
-                    found.append((p, v[0], v[1]))
-    found.sort(key=lambda x: x[1], reverse=True)
-    if not found:
-        _godot_cache = [(None, None, None)]
-        return _godot_cache[0]
-    pick = found[0]
-    if pick[1] < GODOT_MIN_SHADOW:
-        print("[warn] 只找到 Godot %s，低于 4.3，阴影可能不出图" % pick[2], file=sys.stderr)
-    _godot_cache = [pick]
-    return pick
+def backend_names():
+    return list(discover_backends())
 
 
 def probe():
@@ -116,20 +89,28 @@ def check():
     print("afu-engine 体检")
     for k, v in p.items():
         print(("  [OK]   " if v else "  [MISS] ") + k)
-    print("\n可用后端: " + "  ".join("%s=%s" % (b, available(b)) for b in ALL_BACKENDS))
+    ff = bool(shutil.which("ffmpeg"))
+    ctx = afu_paths.context()
+    print("\n后端（backends/*_backend.py 自动发现，共 %d 个）:" % len(discover_backends()))
+    for name, m in discover_backends().items():
+        ok, miss = m.check(ctx)
+        if not ff:
+            ok, miss = False, miss + ["ffmpeg（apt install ffmpeg）"]
+        print(("  [OK]   " if ok else "  [MISS] ") + "%-8s %s" % (name, m.LABEL))
+        for x in miss:
+            print("           缺: " + x)
+    print("\n可用后端: " + "  ".join("%s=%s" % (b, available(b)) for b in backend_names()))
     return 0
 
 
 def available(b):
-    p = probe()
-    ff = p["ffmpeg"]
-    if b == "blender":
-        return p["blender"] and ff
-    if b == "three":
-        return p["node"] and p["three.js"] and p["chrome-headless-shell"] and ff
-    if b == "godot":
-        return any(k.startswith("godot(") and v for k, v in p.items()) and p["xvfb"] and p["godot工程"] and ff
-    return False
+    reg = discover_backends()
+    if b not in reg:
+        return False
+    if not shutil.which("ffmpeg"):
+        return False
+    ok, _ = reg[b].check(afu_paths.context())
+    return ok
 
 
 def example_scene():
@@ -163,23 +144,14 @@ def render(sc, backend, outdir, tag=None):
     job = json.load(open(baked_path, encoding="utf-8"))
 
     t0 = time.time()
-    env = None
-    if backend == "blender":
-        cmd = [BLENDER, "-b", "--factory-startup", "--python",
-               os.path.join(BACKENDS, "blender_scene.py"), "--", baked_path, frames]
-    elif backend == "three":
-        cmd = ["node", os.path.join(BACKENDS, "three_scene.mjs"), baked_path, frames]
-    elif backend == "godot":
-        env = dict(os.environ, LIBGL_ALWAYS_SOFTWARE="1")
-        w, h = sc["width"], sc["height"]
-        gp = resolve_godot()[0]
-        if not gp:
-            raise SystemExit("找不到 Godot")
-        cmd = ["taskset", "-c", "0-3", "xvfb-run", "-a", "-s", "-screen 0 %dx%dx24" % (w, h),
-               gp, "--path", os.path.join(BACKENDS, "godot"), "--rendering-driver", "opengl3",
-               "--resolution", "%dx%d" % (w, h), "--", baked_path, frames]
-    else:
-        raise SystemExit("未知后端: %s" % backend)
+    reg = discover_backends()
+    if backend not in reg:
+        raise SystemExit("未知后端: %s（已发现: %s）" % (backend, ", ".join(reg) or "无"))
+    adapter = reg[backend]
+    ok, miss = adapter.check(afu_paths.context())
+    if not ok:
+        raise SystemExit("[%s] 后端不可用，缺: %s" % (backend, "; ".join(miss)))
+    cmd, env = adapter.command(sc, baked_path, frames, afu_paths.context())
 
     # Godot 偶尔在 DONE 之后不退出（实测会挂住），所以给硬超时；
     # 超时但有全套帧，就当成功（帧齐即产物齐）。
@@ -299,7 +271,7 @@ def verify(scene_path):
     sc = afu_scene.load(scene_path)
     outdir = os.path.join(ROOT, "out", sc["name"])
     os.makedirs(outdir, exist_ok=True)
-    usable = [b for b in ALL_BACKENDS if available(b)]
+    usable = [b for b in backend_names() if available(b)]
     if len(usable) < 2:
         raise SystemExit("可用后端不足 2 个: %s" % usable)
     mapping, vids = {}, {}

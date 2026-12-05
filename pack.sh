@@ -32,12 +32,18 @@ case "${1:-}" in
   pack)
     mkdir -p dist
     PKG="dist/afu-engine-${STAMP}.tar.gz"
-    echo "[pack] 收集中... (代码 + backends + vendor + 场景，排除 out/ dist/ .git)"
+    # SKILL.md 是本包的说明书，pack 时从技能目录同步最新版进来（本机有才同步）
+    SKILL_SRC="${AFU_SKILL_MD:-/opt/data/skills/media/afu-engine-unified-render/SKILL.md}"
+    [ -f "$SKILL_SRC" ] && cp "$SKILL_SRC" SKILL.md && echo "[pack] SKILL.md 已同步"
+    echo "[pack] 收集中... (代码 + backends + vendor + 场景 + install.sh + SKILL.md，排除 out/ dist/ .git)"
     tar --exclude='./out' --exclude='./dist' --exclude='./.git' \
         --exclude='__pycache__' --exclude='*.pyc' --exclude='*.baked.json' \
         --exclude='./.frames' \
         --transform 's,^\.$,afu-engine,' --transform 's,^\./,afu-engine/,' \
         -czf "$PKG" -C . .
+    RC=$?
+    [ $RC -eq 0 ] || echo "[pack] 警告: tar 退出码 $RC（通常是打包时有人在改文件，包内容仍是当时快照）"
+    [ -s "$PKG" ] || { echo "[pack] 失败: 没产出包"; exit 1; }
     ( cd dist && sha256sum "$(basename "$PKG")" > "$(basename "$PKG").sha256" )
     echo "[pack] 好了: $PKG"
     ls -lh "$PKG" | awk '{print "       大小 " $5}'
@@ -53,6 +59,9 @@ case "${1:-}" in
     grep -c 'vendor/blender/blender$' /tmp/afu_pack_list.txt | sed 's/^/[verify] blender 可执行: /'
     grep -c 'vendor/three-render/chrome' /tmp/afu_pack_list.txt | sed 's/^/[verify] chrome 文件数: /'
     grep -c 'vendor/godot/Godot_v' /tmp/afu_pack_list.txt | sed 's/^/[verify] godot 二进制: /'
+    grep -qx 'afu-engine/install.sh' /tmp/afu_pack_list.txt && echo "[verify] install.sh 在包里" || echo "[verify] 警告: 缺 install.sh"
+    grep -qx 'afu-engine/SKILL.md' /tmp/afu_pack_list.txt && echo "[verify] SKILL.md 在包里" || echo "[verify] 警告: 缺 SKILL.md"
+    grep -c '_backend\.py$' /tmp/afu_pack_list.txt | sed 's/^/[verify] 后端适配器文件数: /'
     ;;
 
   unpack)
@@ -62,7 +71,7 @@ case "${1:-}" in
     [ -n "$d" ] || d="afu-engine"
     tar -xzf "$f" -C "$CALLER_PWD"
     echo "[unpack] 解到 $CALLER_PWD/$d"
-    ( cd "$CALLER_PWD/$d" && ./pack.sh check )
+    ( cd "$CALLER_PWD/$d" && ./install.sh )
     ;;
 
   check)

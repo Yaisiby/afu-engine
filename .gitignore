@@ -10,3 +10,5 @@ __pycache__/
 vendor/
 # pack.sh 产出
 dist/
+# pack 时从技能目录同步过来的说明书（真身在 skills/media/afu-engine-unified-render/）
+/SKILL.md

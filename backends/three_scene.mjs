@@ -7,12 +7,13 @@ import { fileURLToPath } from 'url';
 import { createRequire } from 'module';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const THREE_ROOT = '/opt/data/projects/three-render';
-const require = createRequire(path.join(THREE_ROOT, 'package.json'));
-const puppeteer = require('puppeteer-core');
-
 const jobPath = process.argv[2];
 const outDir = process.argv[3];
+// 第 3 个参数是 three-render 目录，由 afu_engine 经 afu_paths 传进来；
+// 不传才回落到环境变量 / 旧默认值（向后兼容）。
+const THREE_ROOT = process.argv[4] || process.env.AFU_THREE_RENDER || '/opt/data/projects/three-render';
+const require = createRequire(path.join(THREE_ROOT, 'package.json'));
+const puppeteer = require('puppeteer-core');
 const job = JSON.parse(fs.readFileSync(jobPath, 'utf8'));
 // glb 模型：读成 data URL 塞进 job，网页端直接用 GLTFLoader 载入（免开额外静态路由）
 for (const o of (job.objects || [])) {

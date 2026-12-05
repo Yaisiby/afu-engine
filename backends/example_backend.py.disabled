@@ -1,0 +1,34 @@
+"""示例后端：纯 ffmpeg 出纯色帧 —— 插件模板 + 链路自测用。
+
+启用方式：去掉文件名里的 .disabled
+    mv example_backend.py.disabled example_backend.py
+然后 `python3 afu_engine.py check` 就会多出一个 "example"，`--backend example` 能出片。
+
+它和真后端一样吃同一份 baked job、同样交给调度器合片洗元数据，
+所以它出了片 = 插件机制（发现 → check → command → 合片）整条链路是通的。
+"""
+import os
+import shutil
+
+NAME = "example"
+LABEL = "示例后端（ffmpeg 纯色，仅测插件链路）"
+
+
+def check(ctx):
+    if shutil.which("ffmpeg"):
+        return True, []
+    return False, ["ffmpeg"]
+
+
+def command(sc, baked_path, frames, ctx):
+    w = int(sc.get("width", 640))
+    h = int(sc.get("height", 360))
+    fps = float(sc.get("fps", 24))
+    secs = float(sc.get("seconds", 3))
+    n = max(1, int(round(fps * secs)))
+    # 一次 ffmpeg 出完整帧序列，编号从 0000 开始（引擎只认这个）
+    script = (
+        'ffmpeg -v error -f lavfi -i color=c=0x202830:s=%dx%d:r=%s '
+        '-frames:v %d -start_number 0 -y "%s/%%04d.png"'
+    ) % (w, h, fps, n, frames)
+    return ["bash", "-c", script], None
