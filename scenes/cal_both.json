@@ -1,0 +1,71 @@
+{
+ "name": "cal_both",
+ "width": 160,
+ "height": 90,
+ "fps": 8,
+ "seconds": 0.25,
+ "camera": {
+  "radius": 0.001,
+  "height": 6.0,
+  "turns": 0.0,
+  "aim": [
+   0,
+   0,
+   0
+  ],
+  "fov": 35
+ },
+ "world": {
+  "background": [
+   0.039,
+   0.043,
+   0.051
+  ],
+  "ambient_color": [
+   0.62,
+   0.71,
+   1.0
+  ],
+  "ambient_energy": 0.55,
+  "fog": null
+ },
+ "light": {
+  "dir": [
+   0.52,
+   0.78,
+   -0.35
+  ],
+  "energy": 2.4,
+  "color": [
+   1,
+   1,
+   1
+  ],
+  "softness": 1.5
+ },
+ "render": {
+  "samples": 16,
+  "threads": 4,
+  "sanitize": true,
+  "supersample": 1
+ },
+ "objects": [
+  {
+   "type": "cube",
+   "name": "plate",
+   "pos": [
+    0,
+    0,
+    0
+   ],
+   "scale": 6.0,
+   "color": [
+    0.55,
+    0.55,
+    0.55
+   ],
+   "roughness": 0.95,
+   "metalness": 0.0
+  }
+ ]
+}

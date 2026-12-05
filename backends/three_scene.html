@@ -54,9 +54,9 @@ sc0.left = -12; sc0.right = 12; sc0.top = 12; sc0.bottom = -12; sc0.near = 0.5; 
 sun.shadow.bias = -0.0005;
 scene.add(sun);
 scene.add(sun.target);
-// 环境光在规范里是"照度系数"(末尾贡献 = albedo*color*energy)，three 的 AmbientLight
-// 强度是辐射亮度且 BRDF 里带 1/π，所以这里 ×π 才与 Cycles 的世界光等价
-scene.add(new THREE.AmbientLight(lin(WORLD.ambient_color), WORLD.ambient_energy * Math.PI));
+// AmbientLight.intensity 在 r155+ 就是"直接加到 irradiance 上的系数"，
+// 别再 ×π：2026-12-05 实测 ×π 让 three 比 blender/godot 亮出整整一个 π（52→91）
+scene.add(new THREE.AmbientLight(lin(WORLD.ambient_color), WORLD.ambient_energy));
 
 // 物体（几何数字来自 job.geom，与另外两家同源）
 function geoOf(o) {
