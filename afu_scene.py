@@ -1,13 +1,13 @@
-"""afu_scene: 一份配方（scene.json），三个引擎当烤箱。
+"""afu_scene: 场景规范定义与校验。
 
-规范（所有后端必须遵守，写死在这里，别的文件不许另立默认值）：
+以下规范为三个后端共同遵守，唯一定义在此，其他文件不得另立默认值：
   * 坐标系：右手系，Y 轴向上，单位米（three / Godot 原生；Blender Z-up 由 bake 转换）
   * 角度：yaw 为绕 Y 轴右手旋转，单位度
   * 相机：等距环绕。az = 2π·turns·t，pos = (r·cos az, height, r·sin az)
-  * fov：**垂直**视角（度）。Blender 必须设 sensor_fit=VERTICAL 才等价
-  * 颜色：**线性** RGB 0-1（不是 sRGB）。后端负责各自转换
+  * fov：**垂直**视角（度）。Blender 需设 sensor_fit=VERTICAL 才等价
+  * 颜色：**线性** RGB 0-1（非 sRGB）。由各后端分别转换
   * 光照：一盏平行光（dir 指向光源方位）+ 均匀环境光，不用方向性环境光
-  * 输出：sRGB 编码、无色调映射（tone map / view transform 一律关）
+  * 输出：sRGB 编码、不做色调映射（tone map 与 view transform 均关闭）
 """
 import copy
 import json
@@ -73,8 +73,8 @@ class SceneError(Exception):
 def load(path):
     """读 scene.json → 补全默认值 → 校验。返回完整场景 dict。
 
-    场景里所有文件路径（objects[].src / audio.src / overlay.srt）都可以写相对路径，
-    相对的是 **scene.json 自己所在的目录**。这样整个仓库搬走/别人 clone 都能直接跑。
+    场景内所有文件路径（objects[].src / audio.src / overlay.srt）均可使用相对路径，
+    相对基准为 **scene.json 自身所在目录**，因此仓库移动位置或由他人 clone 后可直接运行。
     """
     with open(path, encoding="utf-8") as f:
         raw = json.load(f)

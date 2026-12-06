@@ -95,7 +95,7 @@ def main():
             print("  [FAIL] %-8s 编码是 %s，期望 h264" % (b, info["codec"]))
         if std < MIN_STD:
             ok = False
-            print("  [FAIL] %-8s 画面几乎是纯色（std %.2f < %.1f）" % (b, std, MIN_STD))
+            print("  [FAIL] %-8s 画面接近纯色（std %.2f < %.1f）" % (b, std, MIN_STD))
         if a.fps:
             want = a.frames / a.fps
             if abs(info["duration"] - want) > 0.25:

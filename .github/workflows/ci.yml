@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   spec:
-    name: 配方规范（不需要引擎）
+    name: 配方规范（无需引擎）
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -56,14 +56,14 @@ jobs:
       - name: Python 依赖
         run: python -m pip install --quiet -r requirements.txt
 
-      - name: 装引擎（版本锁在 install.sh 里，约 500MB）
+      - name: 安装引擎（版本锁定于 install.sh，约 500MB）
         timeout-minutes: 25
         run: ./install.sh --engine-source=download
 
-      - name: 体检（信息，不判死）
+      - name: 环境检查（仅记录，不作为失败条件）
         run: python afu_engine.py check
 
-      - name: 三个后端都得在，否则直接失败
+      - name: 校验三个后端均可用，缺失即失败
         run: |
           python - <<'PY'
           import sys, afu_engine
@@ -72,7 +72,7 @@ jobs:
           sys.exit(1 if miss else 0)
           PY
 
-      - name: 同一份配方出三份片
+      - name: 同一份配方渲染三份成片
         run: |
           mkdir -p /tmp/ci
           for b in blender godot three; do
@@ -82,10 +82,10 @@ jobs:
             echo "::endgroup::"
           done
 
-      - name: 检查成片（帧数/尺寸/不黑屏/跨后端差）
+      - name: 校验成片（帧数 / 尺寸 / 非纯色 / 跨后端差异）
         run: python scripts/ci_check.py --dir /tmp/ci --frames 8 --size 320x180 --fps 8
 
-      - name: three 可复现（同机连跑两遍逐字节相同）
+      - name: three 可复现性（同机连续两次输出逐字节一致）
         run: |
           python afu_engine.py run scenes/ci_smoke.json --backend three
           a=$(md5sum < out/ci_smoke/ci_smoke.mp4)
@@ -94,7 +94,7 @@ jobs:
           echo "首跑 $b"
           test "$a" = "$b"
 
-      - name: 失败也把成片留下来
+      - name: 失败时保留成片
         if: failure()
         uses: actions/upload-artifact@v7
         with:

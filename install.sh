@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# afu-engine 安装 / 自检
+# afu-engine 安装与自检
 #
-#   ./install.sh                          只体检：报告缺什么，给修复命令，不擅自安装
-#   ./install.sh --engine-source=download 缺的引擎从上游下载到 vendor/（哈希锁定版本）
-#   ./install.sh --engine-source=system   用系统已装的引擎（版本不符直接报错，不降级凑合）
-#   ./install.sh --fix                    缺的系统包用 sudo apt 装上（ffmpeg/xvfb/node）
-#   ./install.sh --only=three,godot       只处理点名的那几个引擎（CI 一个 job 只拉自己那份）
-#   ./install.sh --register [DIR]         把 SKILL.md 注册进 Hermes 技能目录
+#   ./install.sh                          仅检查：列出缺失项与修复命令，不自动安装
+#   ./install.sh --engine-source=download 从上游下载引擎至 vendor/（哈希锁定版本）
+#   ./install.sh --engine-source=system   使用系统已安装的引擎（版本不符时直接报错，不降级运行）
+#   ./install.sh --fix                    通过 sudo apt 安装缺失的系统包（ffmpeg/xvfb/node）
+#   ./install.sh --only=three,godot       仅处理指定引擎（CI 中每个 job 只下载自身的依赖）
+#   ./install.sh --register [DIR]         将 SKILL.md 注册到 Hermes 技能目录
 #
-# 两条引擎路径是「同一份代码的两个入口」，不是两个版本：
-#   download = vendor/ 里放我们锁定的那份二进制，谁跑都是同一个数
-#   system   = 用 apt/snap/brew 装的那份，装不上或版本不对就拒绝启动
+# 两种引擎来源是同一份代码的两个入口，不构成两个版本：
+#   download = vendor/ 中存放锁定的二进制，结果可复现
+#   system   = 使用 apt/snap/brew 安装的版本，缺失或版本不符时拒绝启动
 #
-# 设计原则：先报告再动手；系统包不偷偷装；引擎版本对不上宁可报错也不凑合。
+# 设计原则：先检查后修改；不隐式安装系统包；引擎版本不符时报错而非降级。
 set -uo pipefail
 cd "$(dirname "$0")"
 ROOT="$(pwd)"
@@ -24,7 +24,7 @@ ENGINE_SOURCE="auto"
 ONLY=""
 MISSING=()
 
-# ---- 版本锁：换版本要同时改这些和 SHA，否则像素对不上 ----
+# ---- 版本锁：更换版本时须同步修改以下常量与 SHA，否则像素结果不可复现 ----
 BLENDER_VER="4.2.23"
 GODOT_VER="4.3-stable"
 GODOT_MIN="4.3"
@@ -61,7 +61,7 @@ case "$ENGINE_SOURCE" in
   *) err "--engine-source 只能是 download / system / auto（收到: $ENGINE_SOURCE）"; exit 2 ;;
 esac
 
-# --only=three,godot,blender 只装其中几个引擎（CI 用：一个 job 只拉自己那份，省下载）
+# --only=three,godot,blender 仅安装指定引擎（CI 中每个 job 只下载自身依赖，减少流量）
 if [ -n "$ONLY" ]; then
   case ",$ONLY," in
     *,blender,*|*,godot,*|*,three,*) ;;
@@ -77,7 +77,7 @@ want() {  # want blender -> 这次要不要管这个引擎
 need() { command -v "$1" >/dev/null 2>&1; }
 
 # ---------------------------------------------------------------- 下载安装
-dl() {  # dl URL DEST  —— 卡住不动 20 秒就放弃，别干等 15 分钟
+dl() {  # dl URL DEST —— 20 秒无数据即放弃当前源
   curl -fL --retry 1 --connect-timeout 15 \
        --speed-limit 8192 --speed-time 20 --max-time "${DL_MAX:-600}" \
        --progress-bar -o "$2" "$1"
@@ -107,9 +107,9 @@ fetch_blender() {
   for u in "${mirrors[@]}"; do
     say "  源: $u"
     if dl "$u" "$tar"; then ok=1; break; fi
-    say "  这个源不行，换下一个"
+    say "  该源不可用，切换至下一源"
   done
-  [ $ok -eq 1 ] || { err "Blender 下载失败，所有源都不通"; return 1; }
+  [ $ok -eq 1 ] || { err "Blender 下载失败：所有可用源均不可用"; return 1; }
 
   for u in "${sums[@]}"; do
     sha="$(curl -fsL --max-time 25 "$u" 2>/dev/null | awk '/blender-.*-linux-x64\.tar\.xz$/{print $1; exit}')"
@@ -118,7 +118,7 @@ fetch_blender() {
   if [ -n "$sha" ]; then
     sha_check "$tar" "$sha" || { rm -f "$tar"; return 1; }
   else
-    err "  [WARN] 拿不到官方 sha256，这条没做哈希校验"
+    err "  [WARN] 未能获取官方 sha256，此项跳过哈希校验"
   fi
 
   say "  解包 -> vendor/blender/"
@@ -149,23 +149,23 @@ fetch_godot() {
     if DL_MAX=300 dl "$u" "vendor/.$name" && unzip -tq "vendor/.$name" >/dev/null 2>&1; then
       ok=1; break
     fi
-    say "  这个源不行，换下一个"
+    say "  该源不可用，切换至下一源"
     rm -f "vendor/.$name"
   done
-  [ $ok -eq 1 ] || { err "Godot 下载失败，所有源都不通"; return 1; }
+  [ $ok -eq 1 ] || { err "Godot 下载失败：所有可用源均不可用"; return 1; }
 
   say "  解包 -> vendor/godot/"
   unzip -oq "vendor/.$name" -d vendor/godot || return 1
   rm -f "vendor/.$name"
   chmod +x vendor/godot/Godot_v* 2>/dev/null
   local bin; bin="$(ls vendor/godot/Godot_v* 2>/dev/null | head -1)"
-  [ -n "$bin" ] || { err "解包后没找到 Godot 可执行文件"; return 1; }
-  say "  $("$bin" --version 2>/dev/null | head -1 || echo "（--version 无输出，headless 下正常）")"
+  [ -n "$bin" ] || { err "解包后未找到 Godot 可执行文件"; return 1; }
+  say "  $("$bin" --version 2>/dev/null | head -1 || echo "（--version 无输出，headless 模式下属于正常现象）")"
 }
 
 fetch_three() {
   banner "安装 three.js $THREE_VER + puppeteer-core（约 20MB）"
-  need npm || { err "没有 npm，先装 nodejs/npm"; return 1; }
+  need npm || { err "未找到 npm，请先安装 nodejs/npm"; return 1; }
   mkdir -p vendor/three-render
   local reg="https://registry.npmmirror.com"
   ( cd vendor/three-render && \
@@ -192,10 +192,10 @@ fetch_chrome() {
     if DL_MAX=600 dl "$u" vendor/.chs.zip && unzip -tq vendor/.chs.zip >/dev/null 2>&1; then
       ok=1; break
     fi
-    say "  这个源不行，换下一个"
+    say "  该源不可用，切换至下一源"
     rm -f vendor/.chs.zip
   done
-  [ $ok -eq 1 ] || { err "chrome-headless-shell 下载失败"; return 1; }
+  [ $ok -eq 1 ] || { err "chrome-headless-shell 下载失败：所有可用源均不可用"; return 1; }
   unzip -oq vendor/.chs.zip -d vendor/three-render/chrome/ || return 1
   rm -f vendor/.chs.zip
   chmod +x vendor/three-render/chrome/chrome-headless-shell-linux64/chrome-headless-shell
@@ -208,7 +208,7 @@ sys_blender() {
     say "  [OK]   $(blender --version 2>/dev/null | head -1)（系统）"
     return 0
   fi
-  say "  [MISS] 系统没有 blender"
+  say "  [MISS] 系统中未安装 blender"
   return 1
 }
 
@@ -218,13 +218,13 @@ sys_godot() {
   elif need godot; then bin="$(command -v godot)"
   elif need Godot; then bin="$(command -v Godot)"; fi
   if [ -z "$bin" ]; then
-    say "  [MISS] 系统没有 godot（apt 的 godot3 不算）"
+    say "  [MISS] 系统中未安装 godot（apt 提供的 godot3 不符合要求）"
     return 1
   fi
   local v; v="$("$bin" --version 2>/dev/null | head -1 | sed 's/^v//')"
   say "  [OK]   godot $v（$bin）"
   if [ "${v%%.*}" -lt 4 ] 2>/dev/null || [ "${v#"$GODOT_MIN"}" = "$v" ]; then
-    err "  [FAIL] 需要 $GODOT_MIN 及以上，系统这份是 $v —— 拒绝启动，请装 vendor 版或升级"
+    err "  [FAIL] 需要 $GODOT_MIN 及以上，当前系统版本为 $v，拒绝启动；请安装 vendor 版或升级"
     return 1
   fi
   return 0
@@ -239,19 +239,19 @@ sys_chrome() {
       return 0
     fi
   done
-  say "  [MISS] 系统没有 chrome/chromium"
+  say "  [MISS] 系统中未安装 chrome/chromium"
   return 1
 }
 
-# ---------------------------------------------------------------- 体检
+# ---------------------------------------------------------------- 可用性检查
 banner "1) Python"
 if need "$PY"; then
   say "  [OK]   $PY $("$PY" -c 'import sys;print(sys.version.split()[0])')"
 else
-  err "  [MISS] 没有 $PY，先装 python3"; exit 1
+  err "  [MISS] 未找到 $PY，请先安装 python3"; exit 1
 fi
 
-# Python 包：这两个是硬依赖，缺一个连 import 都过不去
+# Python 包：numpy 与 Pillow 为硬依赖，缺失时导入阶段即失败
 py_import() { "$PY" -c "import $1" >/dev/null 2>&1; }
 PYMISS=0
 if py_import numpy; then
@@ -263,7 +263,7 @@ fi
 if py_import PIL; then
   say "  [OK]   Pillow $("$PY" -c 'import PIL;print(PIL.__version__)' 2>/dev/null)"
 else
-  say "  [MISS] Pillow（overlay 文字层要用；别名叫 PIL）"
+  say "  [MISS] Pillow（overlay 文字层依赖，模块名为 PIL）"
   MISSING+=("python3-pil"); PYMISS=1
 fi
 
@@ -289,7 +289,7 @@ if [ "$ENGINE_SOURCE" = "download" ]; then
 fi
 
 if [ "$ENGINE_SOURCE" = "system" ]; then
-  say "  用系统已装引擎（不往 vendor/ 写任何东西）"
+  say "  使用系统已安装的引擎（不写入 vendor/）"
   if want blender; then sys_blender; fi
   if want godot; then sys_godot; fi
   if want three; then sys_chrome; fi
@@ -301,14 +301,14 @@ if [ "$ENGINE_SOURCE" = "auto" ]; then
   if want blender; then
     if [ -x vendor/blender/blender ]; then
       say "  [OK]   blender $(vendor/blender/blender --version 2>/dev/null | head -1)"
-    else say "  [MISS] vendor/blender/blender（用 --engine-source=download 装，或 =system 用系统的）"; fi
+    else say "  [MISS] vendor/blender/blender（使用 --engine-source=download 安装，或 =system 使用系统版本）"; fi
   fi
   if want three; then
     if [ -d vendor/three-render/node_modules/three ]; then say "  [OK]   three.js"
     else say "  [MISS] vendor/three-render/node_modules/three"; fi
     if [ -x vendor/three-render/chrome/chrome-headless-shell-linux64/chrome-headless-shell ]; then
       say "  [OK]   chrome-headless-shell"
-    else say "  [MISS] vendor/three-render/chrome/.../chrome-headless-shell（或用 =system + AFU_CHROME）"; fi
+    else say "  [MISS] vendor/three-render/chrome/.../chrome-headless-shell（或使用 =system 并设置 AFU_CHROME）"; fi
   fi
   if want godot; then
     if ls vendor/godot/Godot_v* >/dev/null 2>&1; then
@@ -319,12 +319,12 @@ fi
 
 if [ "$ENGINE_SOURCE" = "system" ] && want blender && [ ! -x vendor/blender/blender ]; then
   export AFU_BLENDER="${AFU_BLENDER:-$(command -v blender 2>/dev/null)}"
-  say "  已临时设 AFU_BLENDER=$AFU_BLENDER（只对这个进程有效，长期用请写进 shell 配置）"
+  say "  已临时设置 AFU_BLENDER=$AFU_BLENDER（仅对当前进程有效，长期使用请写入 shell 配置）"
 fi
 
-banner "4) 引擎整体体检"
+banner "4) 引擎可用性汇总"
 if [ "$PYMISS" = "1" ]; then
-  say "  跳过：numpy / Pillow 还没装，连 import 都过不去，装完再跑"
+  say "  已跳过：numpy / Pillow 未安装，导入阶段即失败，安装完成后重新执行"
   STATUS=1
 else
   "$PY" afu_engine.py check
@@ -332,7 +332,7 @@ else
 fi
 
 if [ ${#MISSING[@]} -gt 0 ]; then
-  banner "缺 ${#MISSING[@]} 个依赖包"
+  banner "缺失 ${#MISSING[@]} 个依赖包"
   say "  ${MISSING[*]}"
   say ""
   say "  Debian/Ubuntu:"

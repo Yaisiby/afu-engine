@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
-"""afu-engine: 一份配方（scene.json）出片，引擎是可换的烤箱。
+"""afu-engine: 可切换渲染后端的出片调度器。
+
+同一份场景配方（scene.json）可交由 Blender、three.js 或 Godot 渲染，
+帧序列统一经 ffmpeg 合成视频。
 
 用法:
-  afu_engine.py check                          # 体检：各后端是否可用
-  afu_engine.py example > scene.json           # 打印示例配方
-  afu_engine.py run scene.json                 # 默认后端出片
+  afu_engine.py check                          # 检查各后端可用性
+  afu_engine.py example > scene.json           # 输出示例配方
+  afu_engine.py run scene.json                 # 使用默认后端出片
   afu_engine.py run scene.json --backend godot # 指定后端（blender|three|godot）
-  afu_engine.py verify scene.json              # 三后端各出一份 + 逐帧比对（验收）
-  afu_engine.py diff a.mp4 b.mp4 --size 640x360  # 两份成片的像素差
-  afu_engine.py map out/<name>                 # 看 t1/t2/t3 对应哪个后端（内部用）
+  afu_engine.py verify scene.json              # 三后端各出一份并逐帧比对（验收）
+  afu_engine.py diff a.mp4 b.mp4 --size 640x360  # 计算两份成片的像素差
+  afu_engine.py map out/<name>                 # 查看 t1/t2/t3 对应的后端（调试用）
 
 scene.json 的规范见 afu_scene.py 顶部：Y-up 右手系、fov 为垂直视角、颜色为线性 RGB。
-scene.json 里不写引擎名——引擎由 --backend 决定。
+配方中不包含引擎字段，后端由 --backend 指定。
 """
 import json
 import os
@@ -20,7 +23,7 @@ import subprocess
 import sys
 import time
 
-# 依赖前检：缺包时给人话，别甩 traceback（第一次装的人分不清是引擎坏了还是没装包）
+# 依赖预检查：缺失时给出安装指引并退出，避免直接抛出 traceback
 try:
     import numpy  # noqa: F401
     import PIL    # noqa: F401
@@ -100,7 +103,7 @@ def probe():
 
 def check():
     p = probe()
-    print("afu-engine 体检")
+    print("afu-engine 环境检查")
     for k, v in p.items():
         print(("  [OK]   " if v else "  [MISS] ") + k)
     ff = bool(shutil.which("ffmpeg"))

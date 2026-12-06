@@ -65,7 +65,7 @@ def main():
               "帧数 = fps*seconds（%d）" % sc["frames"])
         check(sc["width"] % 2 == 0 and sc["height"] % 2 == 0, "宽高是偶数")
 
-    print("== 2. 未知字段要吭声 ==")
+    print("== 2. 未知字段应报错 ==")
     base = afu_engine.example_scene()
     base["objects"][0]["wat"] = 1
     base["camera"]["aim_z"] = 1.2
@@ -81,7 +81,7 @@ def main():
     _, err, out = load_text(json.dumps(base))
     check(err is None and "engine" in out, "顶层 engine 有提示且不致命")
 
-    print("== 4. 边界 ==")
+    print("== 4. 边界条件 ==")
     base = afu_engine.example_scene()
     base["render"]["supersample"] = 4
     _, err, out = load_text(json.dumps(base))

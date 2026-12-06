@@ -2,7 +2,7 @@
 
 接口（每个 *_backend.py 都必须有）：
   NAME    后端名，出现在 --backend 后面
-  LABEL   体检时给人看的名字
+  LABEL   环境检查中显示的名称
   check(ctx) -> (bool, list[str])   可用吗，缺什么
   command(sc, baked_path, frames, ctx) -> (cmd_list, env_dict|None)
 
