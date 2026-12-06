@@ -25,6 +25,10 @@ import afu_scene
 FAIL = []
 
 
+def why(err):
+    return "" if err is None else "（err: %s: %s）" % (type(err).__name__, err)
+
+
 def check(cond, msg):
     print(("  [OK]   " if cond else "  [FAIL] ") + msg)
     if not cond:
@@ -97,14 +101,14 @@ def main():
     print("== 5. 相对路径 ==")
     rel = afu_engine.example_scene()
     rel["overlay"] = {"text": [{"text": "hi", "t": [0, 1]}]}
-    rel["objects"].append({"type": "obj", "src": "model.obj", "pos": [0, 0, 0]})
-    sc, err, _ = load_text(json.dumps(rel), extra_files={"model.obj": "v 0 0 0\n"})
-    check(err is None, "相对路径按 scene 所在目录解析")
+    rel["objects"].append({"type": "glb", "src": "model.glb", "pos": [0, 0, 0]})
+    sc, err, _ = load_text(json.dumps(rel), extra_files={"model.glb": "glTF\x02\x00\x00\x00"})
+    check(err is None, "相对路径按 scene 所在目录解析" + why(err))
 
     rel2 = afu_engine.example_scene()
-    rel2["objects"].append({"type": "obj", "src": "nope.obj", "pos": [0, 0, 0]})
+    rel2["objects"].append({"type": "glb", "src": "nope.glb", "pos": [0, 0, 0]})
     _, err, _ = load_text(json.dumps(rel2))
-    check(err is not None, "相对路径文件不存在，加载时当场报错")
+    check(err is not None, "相对路径文件不存在，加载时当场报错" + why(err))
 
     print("== 6. 关键帧 ==")
     base = afu_engine.example_scene()
