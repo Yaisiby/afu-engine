@@ -41,7 +41,7 @@
     done
     python3 scripts/ci_check.py --dir /tmp/ci --frames 8 --size 320x180 --fps 8
 
-阈值设置较宽：跨引擎光照差异是客观存在的（当前 blender 与 godot 平均 8.10/255），
+阈值设置较宽：跨后端光照差异本身存在（当前 blender 与 godot 平均 8.10/255），
 CI 仅用于拦截整体性故障，如黑屏、相机异常、模型丢失。像素级金标需待三个后端的光照模型统一后启用。
 
 ## 后端
