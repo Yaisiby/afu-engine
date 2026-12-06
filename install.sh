@@ -5,6 +5,7 @@
 #   ./install.sh --engine-source=download 缺的引擎从上游下载到 vendor/（哈希锁定版本）
 #   ./install.sh --engine-source=system   用系统已装的引擎（版本不符直接报错，不降级凑合）
 #   ./install.sh --fix                    缺的系统包用 sudo apt 装上（ffmpeg/xvfb/node）
+#   ./install.sh --only=three,godot       只处理点名的那几个引擎（CI 一个 job 只拉自己那份）
 #   ./install.sh --register [DIR]         把 SKILL.md 注册进 Hermes 技能目录
 #
 # 两条引擎路径是「同一份代码的两个入口」，不是两个版本：
@@ -20,6 +21,7 @@ PY="${AFU_PY:-python3}"
 MODE=""
 REG_DIR=""
 ENGINE_SOURCE="auto"
+ONLY=""
 MISSING=()
 
 # ---- 版本锁：换版本要同时改这些和 SHA，否则像素对不上 ----
@@ -35,13 +37,15 @@ err() { printf '%s\n' "$*" >&2; }
 banner() { say ""; say "=== $* ==="; }
 
 usage() {
-  sed -n '3,13p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '3,14p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --engine-source=*) ENGINE_SOURCE="${1#*=}" ;;
     --engine-source) shift; ENGINE_SOURCE="${1:-}" ;;
+    --only=*) ONLY="${1#*=}" ;;
+    --only) shift; ONLY="${1:-}" ;;
     --fix) MODE="--fix" ;;
     --register|--skill)
       MODE="--register"
@@ -56,6 +60,19 @@ case "$ENGINE_SOURCE" in
   auto|download|system) ;;
   *) err "--engine-source 只能是 download / system / auto（收到: $ENGINE_SOURCE）"; exit 2 ;;
 esac
+
+# --only=three,godot,blender 只装其中几个引擎（CI 用：一个 job 只拉自己那份，省下载）
+if [ -n "$ONLY" ]; then
+  case ",$ONLY," in
+    *,blender,*|*,godot,*|*,three,*) ;;
+    *) err "--only 只认 blender / three / godot（收到: $ONLY）"; exit 2 ;;
+  esac
+fi
+
+want() {  # want blender -> 这次要不要管这个引擎
+  [ -z "$ONLY" ] && return 0
+  case ",$ONLY," in *",$1,"*) return 0 ;; *) return 1 ;; esac
+}
 
 need() { command -v "$1" >/dev/null 2>&1; }
 
@@ -261,37 +278,46 @@ if need taskset; then say "  [OK]   taskset（util-linux）"; else say "  [MISS]
 
 banner "3) 引擎（--engine-source=$ENGINE_SOURCE）"
 if [ "$ENGINE_SOURCE" = "download" ]; then
-  [ -x vendor/blender/blender ] || fetch_blender
-  ls vendor/godot/Godot_v* >/dev/null 2>&1 || fetch_godot
-  [ -d vendor/three-render/node_modules/three ] || fetch_three
-  [ -d vendor/three-render/node_modules/puppeteer-core ] || fetch_three
-  [ -x vendor/three-render/chrome/chrome-headless-shell-linux64/chrome-headless-shell ] || fetch_chrome
+  [ -n "$ONLY" ] && say "  只装: $ONLY"
+  if want blender; then [ -x vendor/blender/blender ] || fetch_blender; fi
+  if want godot; then ls vendor/godot/Godot_v* >/dev/null 2>&1 || fetch_godot; fi
+  if want three; then
+    [ -d vendor/three-render/node_modules/three ] || fetch_three
+    [ -d vendor/three-render/node_modules/puppeteer-core ] || fetch_three
+    [ -x vendor/three-render/chrome/chrome-headless-shell-linux64/chrome-headless-shell ] || fetch_chrome
+  fi
 fi
 
 if [ "$ENGINE_SOURCE" = "system" ]; then
   say "  用系统已装引擎（不往 vendor/ 写任何东西）"
-  sys_blender
-  sys_godot
-  sys_chrome
+  if want blender; then sys_blender; fi
+  if want godot; then sys_godot; fi
+  if want three; then sys_chrome; fi
   # three.js 是 JS 依赖不是引擎，system 模式也要有
-  [ -d vendor/three-render/node_modules/three ] || fetch_three
+  if want three; then [ -d vendor/three-render/node_modules/three ] || fetch_three; fi
 fi
 
 if [ "$ENGINE_SOURCE" = "auto" ]; then
-  if [ -x vendor/blender/blender ]; then
-    say "  [OK]   blender $(vendor/blender/blender --version 2>/dev/null | head -1)"
-  else say "  [MISS] vendor/blender/blender（用 --engine-source=download 装，或 =system 用系统的）"; fi
-  if [ -d vendor/three-render/node_modules/three ]; then say "  [OK]   three.js"
-  else say "  [MISS] vendor/three-render/node_modules/three"; fi
-  if [ -x vendor/three-render/chrome/chrome-headless-shell-linux64/chrome-headless-shell ]; then
-    say "  [OK]   chrome-headless-shell"
-  else say "  [MISS] vendor/three-render/chrome/.../chrome-headless-shell（或用 =system + AFU_CHROME）"; fi
-  if ls vendor/godot/Godot_v* >/dev/null 2>&1; then
-    say "  [OK]   godot $(ls vendor/godot/Godot_v* | head -1 | sed 's#.*/##')"
-  else say "  [MISS] vendor/godot/Godot_v*"; fi
+  if want blender; then
+    if [ -x vendor/blender/blender ]; then
+      say "  [OK]   blender $(vendor/blender/blender --version 2>/dev/null | head -1)"
+    else say "  [MISS] vendor/blender/blender（用 --engine-source=download 装，或 =system 用系统的）"; fi
+  fi
+  if want three; then
+    if [ -d vendor/three-render/node_modules/three ]; then say "  [OK]   three.js"
+    else say "  [MISS] vendor/three-render/node_modules/three"; fi
+    if [ -x vendor/three-render/chrome/chrome-headless-shell-linux64/chrome-headless-shell ]; then
+      say "  [OK]   chrome-headless-shell"
+    else say "  [MISS] vendor/three-render/chrome/.../chrome-headless-shell（或用 =system + AFU_CHROME）"; fi
+  fi
+  if want godot; then
+    if ls vendor/godot/Godot_v* >/dev/null 2>&1; then
+      say "  [OK]   godot $(ls vendor/godot/Godot_v* | head -1 | sed 's#.*/##')"
+    else say "  [MISS] vendor/godot/Godot_v*"; fi
+  fi
 fi
 
-if [ "$ENGINE_SOURCE" = "system" ] && [ ! -x vendor/blender/blender ]; then
+if [ "$ENGINE_SOURCE" = "system" ] && want blender && [ ! -x vendor/blender/blender ]; then
   export AFU_BLENDER="${AFU_BLENDER:-$(command -v blender 2>/dev/null)}"
   say "  已临时设 AFU_BLENDER=$AFU_BLENDER（只对这个进程有效，长期用请写进 shell 配置）"
 fi

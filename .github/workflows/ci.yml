@@ -1,0 +1,103 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  spec:
+    name: 配方规范（不需要引擎）
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Python 依赖
+        run: python -m pip install --quiet -r requirements.txt
+      - name: 语法
+        run: |
+          bash -n install.sh
+          python -m compileall -q afu_engine.py afu_scene.py afu_overlay.py \
+            afu_mesh.py afu_paths.py afu_sanitize.py backends scripts
+      - name: 规范用例
+        run: python scripts/ci_spec.py
+
+  render:
+    name: 三后端各出 8 帧
+    needs: spec
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 系统依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ffmpeg xvfb unzip curl \
+            libgl1-mesa-dri mesa-vulkan-drivers libvulkan1 libglu1-mesa \
+            fonts-noto-cjk \
+            libnss3 libnspr4 libatk1.0-0t64 libatk-bridge2.0-0t64 libcups2t64 \
+            libdrm2 libgbm1 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 \
+            libxrandr2 libxinerama1 libxcursor1 libxi6 libxext6 libxrender1 \
+            libpango-1.0-0 libcairo2 libfontconfig1 libasound2t64 libsm6 libice6
+
+      - name: Python 依赖
+        run: python -m pip install --quiet -r requirements.txt
+
+      - name: 装引擎（版本锁在 install.sh 里，约 500MB）
+        timeout-minutes: 25
+        run: ./install.sh --engine-source=download
+
+      - name: 体检（信息，不判死）
+        run: python afu_engine.py check
+
+      - name: 三个后端都得在，否则直接失败
+        run: |
+          python - <<'PY'
+          import sys, afu_engine
+          miss = [b for b in ("blender", "godot", "three") if not afu_engine.available(b)]
+          print("不可用:", miss or "无")
+          sys.exit(1 if miss else 0)
+          PY
+
+      - name: 同一份配方出三份片
+        run: |
+          mkdir -p /tmp/ci
+          for b in blender godot three; do
+            echo "::group::$b"
+            python afu_engine.py run scenes/ci_smoke.json --backend "$b"
+            cp -f out/ci_smoke/ci_smoke.mp4 "/tmp/ci/$b.mp4"
+            echo "::endgroup::"
+          done
+
+      - name: 检查成片（帧数/尺寸/不黑屏/跨后端差）
+        run: python scripts/ci_check.py --dir /tmp/ci --frames 8 --size 320x180 --fps 8
+
+      - name: three 可复现（同机连跑两遍逐字节相同）
+        run: |
+          python afu_engine.py run scenes/ci_smoke.json --backend three
+          a=$(md5sum < out/ci_smoke/ci_smoke.mp4)
+          b=$(md5sum < /tmp/ci/three.mp4)
+          echo "重跑 $a"
+          echo "首跑 $b"
+          test "$a" = "$b"
+
+      - name: 失败也把成片留下来
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-mp4
+          path: /tmp/ci/*.mp4
+          if-no-files-found: ignore

@@ -1,5 +1,7 @@
 # afu-engine
 
+[![CI](https://github.com/Yaisiby/afu-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/Yaisiby/afu-engine/actions/workflows/ci.yml)
+
 一份配方（scene.json）出片，引擎是可换的烤箱。三个后端（Blender / three.js / Godot）共用同一份场景规范，
 统一交给 ffmpeg 合成视频。配方里**不写引擎名**，引擎由 `--backend` 决定。
 
@@ -18,6 +20,29 @@
     python3 afu_engine.py verify scene.json            # 三后端各出一份 + 逐帧比对（验收）
     python3 afu_engine.py diff a.mp4 b.mp4 --size 640x360   # 两份成片的像素差
     python3 afu_engine.py map out/<name>               # 看 t1/t2/t3 对应哪个后端（内部用）
+
+## 测试 / CI
+
+`.github/workflows/ci.yml` 两个 job，push 到 main 和 PR 都跑：
+
+- `spec`：不装引擎，纯 Python。`bash -n install.sh`、`compileall`、`scripts/ci_spec.py`
+  （14 条配方约定：未知字段必须点名、废弃字段 `engine/aim_z`、奇数分辨率自动对齐、
+  `supersample=4` 报错、相对路径按 scene 目录解析、关键帧少于 2 个报错…）
+- `render`：`./install.sh --engine-source=download` 装齐三个后端，同一份 `scenes/ci_smoke.json`
+  各出 8 帧，`scripts/ci_check.py` 验每份都是 320x180 / 8 帧 / h264 / 不黑屏，
+  跨后端平均像素差 ≤20、P95 ≤60；最后 three 连跑两遍，md5 必须逐字节相同（可复现）。
+
+本地照 CI 跑一遍（引擎已在）：
+
+    python3 scripts/ci_spec.py
+    for b in blender godot three; do
+      python3 afu_engine.py run scenes/ci_smoke.json --backend $b
+      cp out/ci_smoke/ci_smoke.mp4 /tmp/ci/$b.mp4
+    done
+    python3 scripts/ci_check.py --dir /tmp/ci --frames 8 --size 320x180 --fps 8
+
+阈值故意放宽：跨引擎光照差异是真问题（当前 blender↔godot 平均 8.10/255），
+CI 只拦「整体坏了」——黑屏、相机跑飞、模型丢失。像素金标要等三后端光照口径统一后才能上。
 
 ## 后端
 
