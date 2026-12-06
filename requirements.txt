@@ -1,0 +1,4 @@
+# afu-engine 的 Python 依赖（就这两个，别的不需要）
+# Debian/Ubuntu 也可以用 apt 装：python3-numpy python3-pil
+numpy>=1.24
+Pillow>=9.5

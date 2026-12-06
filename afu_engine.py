@@ -20,6 +20,19 @@ import subprocess
 import sys
 import time
 
+# 依赖前检：缺包时给人话，别甩 traceback（第一次装的人分不清是引擎坏了还是没装包）
+try:
+    import numpy  # noqa: F401
+    import PIL    # noqa: F401
+except ImportError as _e:
+    sys.exit(
+        "afu-engine: 缺 Python 依赖 %r\n"
+        "  Debian/Ubuntu: sudo apt install -y python3-numpy python3-pil\n"
+        "  其它系统:      %s -m pip install -r requirements.txt\n"
+        "  或者先跑 ./install.sh，它会把缺的东西点名出来\n"
+        % (_e.name, sys.executable)
+    )
+
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
 import afu_scene          # noqa: E402  配方解析 / 烘焙 / 单一几何来源

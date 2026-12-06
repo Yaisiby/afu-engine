@@ -3,6 +3,12 @@
 一份配方（scene.json）出片，引擎是可换的烤箱。三个后端（Blender / three.js / Godot）共用同一份场景规范，
 统一交给 ffmpeg 合成视频。配方里**不写引擎名**，引擎由 `--backend` 决定。
 
+![同一份 scene_demo_readme.json，三个后端各出一份](docs/demo.gif)
+
+上图三格是**同一份配方**分别交给 Cycles CPU / SwiftShader / llvmpipe 渲染的结果（`scene_demo_readme.json`，480×270，36 帧）：
+三份成片逐帧比对，blender↔three 平均像素差 6.2/255、three↔godot 4.8/255（金属度 1.0 的纯镜面除外——
+本引擎只有均匀环境光、没有环境贴图，纯镜面物体在 three/godot 里没有东西可反射，会发黑）。
+
 ## 用法
 
     python3 afu_engine.py check                        # 体检各后端
@@ -20,6 +26,10 @@
 | blender | Blender 4.2.23 LTS / Cycles CPU | 逼近真、软阴影、复杂材质光照，慢 | OK |
 | three   | three.js + chrome-headless-shell(SwiftShader) | 实时风格、几何/数据可视化、极快 | OK |
 | godot   | Godot 4.3 / **vulkan（lavapipe 软渲染）** + Xvfb | 游戏场景、摄像机路径、glb 角色、交互逻辑 | OK（软渲染） |
+
+Python 侧只有两个依赖：`numpy`、`Pillow`（文字层用 `PIL`）。Debian/Ubuntu 走 `apt install python3-numpy python3-pil`，
+其它系统 `python3 -m pip install -r requirements.txt`。`./install.sh` 会先检查这两个，缺了直接点名并跳过体检，
+不会让你在 `import` 那行看 traceback。
 
 依赖：`xvfb`、`libgl1-mesa-dri`（lavapipe/llvmpipe）。Godot 启动形如
 `xvfb-run -a -s "-screen 0 WxHx24" godot --path backends/godot --rendering-driver vulkan --resolution WxH -- scene.json frames/`，
@@ -53,7 +63,7 @@ Godot 可执行文件是**自动探测**的：`resolve_godot()` 依次扫 `AFU_G
     # C. vendor/ 已经是齐的
     ./install.sh                                # 只体检
 
-    ./install.sh --fix                          # 缺的 apt 包直接装上（ffmpeg/xvfb/node/npm/curl/unzip）
+    ./install.sh --fix                          # 缺的依赖直接装上（numpy/Pillow/ffmpeg/xvfb/node/npm/curl/unzip）
     ./install.sh --register                     # 把 SKILL.md 注册进 Hermes 技能目录
     ./pack.sh pack                              # 打成 dist/afu-engine-<日期>.tar.gz（带 vendor，约 1.4G）
     ./pack.sh unpack dist/afu-engine-xxxx.tar.gz   # 解到当前目录并自动跑 install.sh
@@ -243,7 +253,8 @@ def command(sc, baked_path, frames, ctx): ...   # -> ([命令行], env或None)
 - `backends/three_scene.html` / `three_scene.mjs` 场景模板 + 无头 chrome 驱动器
 - `backends/godot/` Godot 工程（project.godot / main.tscn / main.gd）
 - `assets/make_test_glb.py` 造测试 glb
-- `scene_*.json` 示例配方（`scene_cake.json` 最简、`scene_glb_*.json` 带模型、`scene_showcase_*.json` 正式片；
+- `scene_*.json` 示例配方（`scene_cake.json` 最简、`scene_glb_*.json` 带模型、`scene_showcase_*.json` 正式片、
+  `scene_demo_readme.json` 就是 README 开头那张三后端对比图；
   旧的 `job_*.json` 已全部按新规范迁移，那批文件里内嵌的 `engine` 改成出片时用 `--backend`）
 - `scratch/` 一次性调试脚本（校准 / 测雾 / 探环境等），不属于运行时，**不进仓库**（.gitignore）
 - `out/<name>/frames/` 帧序列，`out/<name>/<name>.mp4` 成片（不入 git）
@@ -256,6 +267,9 @@ def command(sc, baked_path, frames, ctx): ...   # -> ([命令行], env或None)
 - 三后端坐标口径统一 Y-up；Blender 侧必须 swap 到 Z-up，否则模型躺倒。
 - `pkill -f Godot_v4` 会把自己这条 shell 一起杀掉（命令行含同名字符串），按 pid 杀。
 - 分辨率必须是偶数，`afu_scene.load()` 会自动向上对齐，三个后端拿到同一尺寸。
+- `metalness: 1.0` + `roughness` 接近 0 的纯镜面，在 three / godot 里会是**死黑**：这两个后端只有均匀环境光、
+  没有环境贴图，镜面没东西可反射。要金属感就给 `metalness` ≤0.4 或者调高 `roughness`；Blender 有 GI 所以看不太出来，
+  这个坑只在三后端对比时暴露（demo 里的球一开始就是 1.0，黑成洞）。
 
 ## 待办 / 最近完成
 

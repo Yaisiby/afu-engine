@@ -234,6 +234,22 @@ else
   err "  [MISS] 没有 $PY，先装 python3"; exit 1
 fi
 
+# Python 包：这两个是硬依赖，缺一个连 import 都过不去
+py_import() { "$PY" -c "import $1" >/dev/null 2>&1; }
+PYMISS=0
+if py_import numpy; then
+  say "  [OK]   numpy $("$PY" -c 'import numpy;print(numpy.__version__)' 2>/dev/null)"
+else
+  say "  [MISS] numpy"
+  MISSING+=("python3-numpy"); PYMISS=1
+fi
+if py_import PIL; then
+  say "  [OK]   Pillow $("$PY" -c 'import PIL;print(PIL.__version__)' 2>/dev/null)"
+else
+  say "  [MISS] Pillow（overlay 文字层要用；别名叫 PIL）"
+  MISSING+=("python3-pil"); PYMISS=1
+fi
+
 banner "2) 系统依赖"
 if need ffmpeg; then say "  [OK]   ffmpeg"; else say "  [MISS] ffmpeg"; MISSING+=("ffmpeg"); fi
 if need xvfb-run; then say "  [OK]   xvfb"; else say "  [MISS] xvfb"; MISSING+=("xvfb"); fi
@@ -281,15 +297,22 @@ if [ "$ENGINE_SOURCE" = "system" ] && [ ! -x vendor/blender/blender ]; then
 fi
 
 banner "4) 引擎整体体检"
-"$PY" afu_engine.py check
-STATUS=$?
+if [ "$PYMISS" = "1" ]; then
+  say "  跳过：numpy / Pillow 还没装，连 import 都过不去，装完再跑"
+  STATUS=1
+else
+  "$PY" afu_engine.py check
+  STATUS=$?
+fi
 
 if [ ${#MISSING[@]} -gt 0 ]; then
-  banner "缺 ${#MISSING[@]} 个系统包"
+  banner "缺 ${#MISSING[@]} 个依赖包"
   say "  ${MISSING[*]}"
   say ""
-  say "  自己装:"
+  say "  Debian/Ubuntu:"
   say "    sudo apt update && sudo apt install -y ${MISSING[*]}"
+  say "  其它发行版（numpy / Pillow 走 pip）:"
+  say "    $PY -m pip install -r requirements.txt"
   if [ "$MODE" = "--fix" ]; then
     say ""
     say "  --fix：现在装"
