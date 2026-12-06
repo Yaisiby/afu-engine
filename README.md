@@ -231,10 +231,12 @@ def command(sc, baked_path, frames, ctx): ...   # -> ([命令行], env或None)
 - blender：640x360 / 30fps / 2s / samples 12 → 202s（约 3.4s/帧）；320x180 / samples 8 → 0.9s/帧
 - godot：640x360 / 24fps / 3s（72帧）→ 约 0.2s/帧（首帧 ~1.1s 起引擎）
 
-带 glb（assets/afu_bot.glb，方块身/球头/红天线）三后端同场景成片，640x360 / 24fps / 3s（示例片，链接可能失效）：
-- https://console2.yaisby.xyz/site/vid/afu_bot_three.mp4
-- https://console2.yaisby.xyz/site/vid/afu_bot_godot.mp4
-- https://console2.yaisby.xyz/site/vid/afu_bot_blender.mp4
+带 glb（assets/afu_bot.glb，方块身/球头/红天线）三后端同场景成片，640x360 / 24fps / 3s，见
+[v1.0.0 Release](https://github.com/Yaisiby/afu-engine/releases/tag/v1.0.0) 的附件：
+
+- [afu_bot_three.mp4](https://github.com/Yaisiby/afu-engine/releases/download/v1.0.0/afu_bot_three.mp4)
+- [afu_bot_godot.mp4](https://github.com/Yaisiby/afu-engine/releases/download/v1.0.0/afu_bot_godot.mp4)
+- [afu_bot_blender.mp4](https://github.com/Yaisiby/afu-engine/releases/download/v1.0.0/afu_bot_blender.mp4)
 
 本地复现：`python3 afu_engine.py run scene_glb_three.json --backend three`，成片在 `out/glb_three/`。
 
